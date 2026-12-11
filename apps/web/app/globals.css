@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+/*
+ * Hermes Workspace theme. Dark is the default because the dashboard is a long-running control room for
+ * agents (dev tool); a working light theme is provided via the toggle. One accent (amber) marks primary
+ * actions and focus only. Status colors are reserved for real states.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f6f6f4;
+  --panel: #ffffff;
+  --panel-2: #f0f0ed;
+  --line: #dcdcd6;
+  --text: #1b1d21;
+  --muted: #61656e;
+  --accent: #b86e00;
+  --accent-ink: #ffffff;
+  --ok: #1f7a43;
+  --warn: #946200;
+  --bad: #b42318;
+  --info: #2f6690;
+  --code: #f3f3ef;
+}
+.dark {
+  --bg: #111316;
+  --panel: #181b1f;
+  --panel-2: #1f2328;
+  --line: #2c3138;
+  --text: #e4e6ea;
+  --muted: #9097a1;
+  --accent: #e3a33a;
+  --accent-ink: #1a1307;
+  --ok: #4cc27c;
+  --warn: #e0b34c;
+  --bad: #f2685e;
+  --info: #7fb3dc;
+  --code: #14171a;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-info: var(--info);
+  --color-code: var(--code);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+}
+
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 14px; -webkit-font-smoothing: antialiased; }
+*:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+pre, code { font-family: var(--font-mono); }
+.scroll-thin { scrollbar-width: thin; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

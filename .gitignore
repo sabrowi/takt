@@ -1,0 +1,10 @@
+node_modules
+dist
+.next
+/data/*
+!/data/.gitkeep
+.env
+*.log
+coverage
+.turbo
+tsconfig.tsbuildinfo

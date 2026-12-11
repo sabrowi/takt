@@ -1,0 +1,861 @@
+// Hermes Workspace — canonical store (PRD §2: one canonical task store is the source of truth).
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Identity & access ─────────────────────────────
+
+model User {
+  id           String       @id @default(uuid())
+  email        String       @unique
+  name         String
+  passwordHash String
+  globalRole   String       @default("user") // admin | user
+  active       Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  lastLoginAt  DateTime?
+  memberships  Membership[]
+}
+
+model Membership {
+  id        String   @id @default(uuid())
+  userId    String
+  projectId String
+  role      String // owner | member | viewer
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, projectId])
+}
+
+// ───────────────────────────── Projects & repositories ─────────────────────────────
+
+model Project {
+  id          String       @id @default(uuid())
+  key         String       @unique
+  name        String
+  description String       @default("")
+  rootFolder  String?
+  settings    Json         @default("{}")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  archivedAt  DateTime?
+  memberships Membership[]
+  repositories Repository[]
+  tasks       Task[]
+  contextDocs ContextDoc[]
+  dataSources DataSource[]
+}
+
+model ContextDoc {
+  id          String   @id @default(uuid())
+  projectId   String
+  name        String // PROJECT.md, ARCHITECTURE.md, ...
+  content     String
+  version     Int      @default(1)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+}
+
+model Repository {
+  id              String   @id @default(uuid())
+  projectId       String
+  name            String
+  kind            String // remote_git | local_git | local_dir
+  remoteUrl       String?
+  localPath       String // canonical path on the worker filesystem (clone or existing dir)
+  workerBinding   String   @default("any")
+  baseBranch      String   @default("main")
+  targetBranch    String   @default("main")
+  credentialRefId String?
+  stack           String[] @default([])
+  commands        Json     @default("{}") // { install, build, test, lint }
+  protectedPaths  String[] @default([])
+  allowedCommands String[] @default([])
+  branchPattern   String   @default("agent/{key}-{slug}")
+  mrTemplate      String?
+  resourceLimits  Json     @default("{}") // { cpuPercent, memoryMb, timeoutMin }
+  gitlab          Json     @default("{}") // { baseUrl, projectPath }
+  overrides       Json     @default("{}")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  archivedAt      DateTime?
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks           TaskRepository[]
+
+  @@unique([projectId, name])
+}
+
+model Workspace {
+  id           String    @id @default(uuid())
+  projectId    String
+  repositoryId String?
+  taskId       String?
+  kind         String // worktree | snapshot | artifact
+  path         String    @unique
+  branch       String?
+  baseSha      String?
+  status       String    @default("active") // active | frozen | cleaned
+  createdAt    DateTime  @default(now())
+  cleanedAt    DateTime?
+}
+
+// ───────────────────────────── Tasks ─────────────────────────────
+
+model Task {
+  id                      String    @id @default(uuid())
+  number                  Int       @unique @default(autoincrement())
+  projectId               String
+  parentId                String?
+  title                   String
+  description             String    @default("")
+  type                    String
+  priority                String    @default("normal")
+  column                  String    @default("BACKLOG")
+  execState               String    @default("idle")
+  substatus               String?
+  returnStage             String?
+  uiRelated               Boolean   @default(false)
+  designRequested         Boolean   @default(false)
+  complexity              String?
+  triage                  Json?
+  pinnedAgentId           String?
+  pinnedModelId           String?
+  allowModelOverride      Boolean   @default(true)
+  revisionCount           Int       @default(0)
+  currentRevisionId       String?
+  approvedDesignVersionId String?
+  approvedDesignHash      String?
+  branchName              String?
+  requiredSkillIds        String[]  @default([])
+  requiredMcpIds          String[]  @default([])
+  phase                   String?
+  progressDone            Int?
+  progressTotal           Int?
+  latestFencingToken      BigInt    @default(0)
+  version                 Int       @default(1)
+  createdById             String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  completedAt             DateTime?
+  canceledAt              DateTime?
+  archivedAt              DateTime?
+  project                 Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent                  Task?     @relation("TaskChildren", fields: [parentId], references: [id])
+  children                Task[]    @relation("TaskChildren")
+  repositories            TaskRepository[]
+  dependsOn               TaskDependency[] @relation("dependent")
+  dependents              TaskDependency[] @relation("dependency")
+
+  @@index([projectId, column])
+  @@index([column, execState])
+}
+
+model TaskRepository {
+  taskId       String
+  repositoryId String
+  task         Task       @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, repositoryId])
+}
+
+model TaskDependency {
+  taskId      String // the dependent task
+  dependsOnId String // must be Done first
+  createdAt   DateTime @default(now())
+  task        Task     @relation("dependent", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn   Task     @relation("dependency", fields: [dependsOnId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, dependsOnId])
+}
+
+model TaskLink {
+  id        String   @id @default(uuid())
+  taskId    String
+  linkedId  String
+  kind      String // relates | spawned_from | ci_revision | duplicates
+  createdAt DateTime @default(now())
+
+  @@unique([taskId, linkedId, kind])
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  taskId    String
+  authorId  String?
+  authorKind String  @default("user") // user | hermes | agent | system
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([taskId])
+}
+
+// ───────────────────────────── Planning, questions, approvals ─────────────────────────────
+
+model Plan {
+  id             String    @id @default(uuid())
+  taskId         String
+  version        Int
+  status         String    @default("draft") // draft | pending_approval | approved | rejected | superseded
+  content        Json
+  createdByRunId String?
+  approvedById   String?
+  approvedAt     DateTime?
+  feedback       String?
+  createdAt      DateTime  @default(now())
+
+  @@unique([taskId, version])
+}
+
+model Question {
+  id             String    @id @default(uuid())
+  taskId         String
+  kind           String // clarification | approval_plan | approval_design | approval_command | approval_security | scope_change | escalation
+  title          String
+  body           String    @default("")
+  options        Json      @default("[]")
+  recommended    String?
+  allowFreeText  Boolean   @default(true)
+  attachments    Json      @default("[]")
+  requestingRole String?
+  runId          String?
+  sessionRef     String?
+  blockingStage  String?
+  blocking       Boolean   @default(true)
+  deadline       DateTime?
+  status         String    @default("open") // open | answered | canceled
+  answer         Json?
+  responderId    String?
+  answeredAt     DateTime?
+  targetType     String? // plan | artifact_version | command
+  targetId       String?
+  targetHash     String?
+  createdAt      DateTime  @default(now())
+
+  @@index([taskId, status])
+}
+
+model Approval {
+  id          String   @id @default(uuid())
+  taskId      String
+  questionId  String?
+  targetType  String // plan | artifact_version | command | skill_version | mcp_version | overage | waiver
+  targetId    String
+  targetHash  String?
+  decision    String // approved | rejected | revision_requested
+  decidedById String
+  comment     String?
+  createdAt   DateTime @default(now())
+
+  @@index([taskId])
+}
+
+// ───────────────────────────── Execution ─────────────────────────────
+
+model Revision {
+  id           String    @id @default(uuid())
+  taskId       String
+  number       Int
+  kind         String    @default("initial") // initial | light | scope
+  status       String    @default("open") // open | frozen | in_review | approved | rejected | superseded
+  branch       String?
+  baseSha      String?
+  headSha      String?
+  feedback     String?
+  createdAt    DateTime  @default(now())
+  frozenAt     DateTime?
+
+  @@unique([taskId, number])
+}
+
+model Job {
+  id             String   @id @default(uuid())
+  kind           String
+  taskId         String?
+  revisionId     String?
+  role           String?
+  status         String   @default("queued") // queued | leased | done | failed | canceled | dead
+  priority       Int      @default(2)
+  runAfter       DateTime @default(now())
+  attempts       Int      @default(0)
+  maxAttempts    Int      @default(5)
+  idempotencyKey String   @unique
+  payload        Json     @default("{}")
+  lastError      String?
+  waitReason     String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([status, runAfter])
+}
+
+model Lease {
+  id               String    @id @default(uuid())
+  jobId            String
+  taskId           String?
+  runId            String?
+  workerId         String
+  workspaceId      String?
+  mode             String    @default("read") // read | write
+  agentId          String?
+  quotaPoolId      String?
+  fencingToken     BigInt
+  status           String    @default("active") // active | released | expired | fenced
+  acquiredAt       DateTime  @default(now())
+  heartbeatAt      DateTime  @default(now())
+  expiresAt        DateTime
+  releasedAt       DateTime?
+  reservedEstimate Float?
+
+  @@index([status, expiresAt])
+}
+
+model TaskRun {
+  id               String    @id @default(uuid())
+  taskId           String
+  revisionId       String?
+  jobId            String?
+  role             String
+  agentId          String
+  modelId          String?
+  workerId         String?
+  status           String    @default("queued")
+  phase            String?
+  progressDone     Int?
+  progressTotal    Int?
+  startedAt        DateTime?
+  endedAt          DateTime?
+  exitCode         Int?
+  error            String?
+  errorClass       String? // quota | rate_limit | auth | network | crash | timeout | policy | unknown
+  usage            Json?
+  costUsd          Float?
+  sessionRef       String?
+  resumeOfRunId    String?
+  startCheckpointId String?
+  manifestId       String?
+  fencingToken     BigInt    @default(0)
+  simulated        Boolean   @default(false)
+  degraded         Json      @default("[]")
+  logArtifactId    String?
+  output           Json?
+  createdAt        DateTime  @default(now())
+
+  @@index([taskId])
+  @@index([status])
+}
+
+model AgentSession {
+  id              String   @id @default(uuid())
+  runId           String   @unique
+  agentId         String
+  vendorSessionId String?
+  resumable       Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  lastActiveAt    DateTime @default(now())
+}
+
+model Checkpoint {
+  id                String   @id @default(uuid())
+  taskId            String
+  runId             String?
+  revisionId        String?
+  seq               Int
+  reason            String // periodic | run_end | quota | handover | suspend | manual | crash_recovery
+  baseSha           String?
+  headSha           String?
+  gitRef            String?
+  diffStat          Json     @default("{}")
+  untracked         String[] @default([])
+  stepsDone         Json     @default("[]")
+  stepsRemaining    Json     @default("[]")
+  testSummary       Json     @default("{}")
+  approvedArtifacts Json     @default("[]")
+  logArtifactId     String?
+  createdAt         DateTime @default(now())
+
+  @@unique([taskId, seq])
+}
+
+model CompletionReport {
+  id            String   @id @default(uuid())
+  taskId        String
+  revisionId    String   @unique
+  runId         String?
+  kind          String // code | answer | data | investigation | review | documentation
+  narrative     Json
+  gitFacts      Json     @default("{}")
+  diffArtifactId String?
+  agentId       String?
+  modelId       String?
+  durationMs    Int?
+  usage         Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model FileChange {
+  id        String @id @default(uuid())
+  reportId  String
+  path      String
+  oldPath   String?
+  status    String // A | M | D | R | C
+  additions Int    @default(0)
+  deletions Int    @default(0)
+
+  @@index([reportId])
+}
+
+model TestResult {
+  id            String    @id @default(uuid())
+  taskId        String
+  revisionId    String?
+  name          String // install | build | test | lint | custom
+  command       String?
+  status        String // passed | failed | not_run | waived | error
+  exitCode      Int?
+  durationMs    Int?
+  logArtifactId String?
+  source        String    @default("runner") // runner | reviewer
+  headSha       String?
+  waivedById    String?
+  waiverReason  String?
+  createdAt     DateTime  @default(now())
+
+  @@index([taskId, revisionId])
+}
+
+model Review {
+  id         String   @id @default(uuid())
+  taskId     String
+  revisionId String
+  runId      String?
+  agentId    String?
+  modelId    String?
+  headSha    String?
+  verdict    String? // approve | reject
+  status     String   @default("pending") // pending | approved | rejected | invalidated
+  summary    String   @default("")
+  acResults  Json     @default("[]")
+  gate       Json     @default("{}")
+  score      Float?
+  decidedBy  String   @default("system")
+  createdAt  DateTime @default(now())
+
+  @@index([taskId])
+}
+
+model Finding {
+  id               String   @id @default(uuid())
+  taskId           String
+  revisionId       String
+  reviewId         String
+  severity         String
+  file             String?
+  line             Int?
+  title            String
+  evidence         String
+  suggestedFix     String?
+  blocking         Boolean  @default(false)
+  status           String   @default("open") // open | resolved | waived | wontfix
+  linkedRevisionId String?
+  source           String   @default("reviewer") // reviewer | secret_scan | policy
+  createdAt        DateTime @default(now())
+
+  @@index([taskId, status])
+}
+
+// ───────────────────────────── Artifacts ─────────────────────────────
+
+model Artifact {
+  id             String   @id @default(uuid())
+  projectId      String
+  taskId         String?
+  stage          String?
+  revisionNumber Int?
+  name           String
+  kind           String
+  createdAt      DateTime @default(now())
+  versions       ArtifactVersion[]
+
+  @@index([taskId])
+}
+
+model ArtifactVersion {
+  id             String    @id @default(uuid())
+  artifactId     String
+  version        Int
+  objectKey      String
+  entryFile      String?
+  checksum       String
+  size           Int
+  mime           String
+  createdByType  String // agent | user | system
+  createdById    String?
+  runId          String?
+  metadata       Json      @default("{}")
+  approvalStatus String    @default("none") // none | pending | approved | rejected
+  approvedById   String?
+  approvedAt     DateTime?
+  retentionUntil DateTime?
+  purgedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  artifact       Artifact  @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+
+  @@unique([artifactId, version])
+}
+
+// ───────────────────────────── Agents, models, quota ─────────────────────────────
+
+model Agent {
+  id                String    @id
+  name              String
+  runtime           String // claude_code | codex | hermes | simulator | opencode | grok | antigravity
+  enabled           Boolean   @default(true)
+  roles             String[]  @default([])
+  capabilities      Json      @default("{}")
+  version           String?
+  health            String    @default("unknown")
+  healthDetail      String?
+  healthCheckedAt   DateTime?
+  maxConcurrency    Int       @default(2)
+  quotaPoolId       String?
+  config            Json      @default("{}")
+  createdAt         DateTime  @default(now())
+  models            Model[]
+}
+
+model Model {
+  id         String    @id @default(uuid())
+  agentId    String
+  modelId    String
+  label      String
+  tier       Int       @default(2) // 1=small, 2=standard, 3=frontier
+  verified   Boolean   @default(false)
+  verifiedAt DateTime?
+  verifyNote String?
+  enabled    Boolean   @default(true)
+  agent      Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([agentId, modelId])
+}
+
+model RoleConfig {
+  id        String   @id @default(uuid())
+  scopeKey  String // "global" or "project:<id>"
+  projectId String?
+  role      String
+  fallback  Json     @default("[]") // [{ agentId, modelId }]
+  updatedAt DateTime @updatedAt
+
+  @@unique([scopeKey, role])
+}
+
+model ProviderAccount {
+  id              String   @id
+  provider        String // anthropic | openai | custom
+  name            String
+  authKind        String // subscription | api_key | oauth | local
+  credentialRefId String?
+  planType        String?
+  status          String   @default("unknown")
+  createdAt       DateTime @default(now())
+  pools           QuotaPool[]
+}
+
+model QuotaPool {
+  id           String          @id
+  accountId    String
+  name         String
+  enabled      Boolean         @default(true)
+  policy       Json            @default("{}")
+  status       String          @default("unknown")
+  statusReason String?
+  updatedAt    DateTime        @updatedAt
+  account      ProviderAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  buckets      QuotaBucket[]
+}
+
+model QuotaBucket {
+  id                String    @id @default(uuid())
+  poolId            String
+  key               String
+  label             String
+  usedPct           Float?
+  windowMins        Int?
+  resetAt           DateTime?
+  retryAfter        DateTime?
+  source            String // direct | estimated | reactive
+  confidence        String    @default("medium")
+  observedAt        DateTime
+  rawClassification String?
+  pool              QuotaPool @relation(fields: [poolId], references: [id], onDelete: Cascade)
+
+  @@unique([poolId, key])
+}
+
+model UsageRecord {
+  id           String   @id @default(uuid())
+  poolId       String?
+  agentId      String
+  runId        String?
+  taskId       String?
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  cachedTokens Int      @default(0)
+  costUsd      Float?
+  costKind     String   @default("unknown") // actual | estimated | subscription | unknown
+  source       String // direct | estimated
+  observedAt   DateTime @default(now())
+
+  @@index([poolId, observedAt])
+}
+
+// ───────────────────────────── Shared registry ─────────────────────────────
+
+model Skill {
+  id               String   @id @default(uuid())
+  slug             String   @unique
+  name             String
+  description      String
+  owner            String?
+  source           String // local | git | upload
+  sourceRef        String?
+  compatibleAgents String[] @default([])
+  trust            String   @default("untrusted") // untrusted | reviewed | trusted
+  status           String   @default("active") // active | disabled | revoked
+  activeVersionId  String?
+  pinnedVersionId  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  versions         SkillVersion[]
+}
+
+model SkillVersion {
+  id             String    @id @default(uuid())
+  skillId        String
+  version        String
+  hash           String
+  manifest       Json
+  files          Json
+  hasExecutables Boolean   @default(false)
+  scanReport     Json      @default("{}")
+  storagePath    String
+  status         String    @default("pending_approval") // pending_approval | approved | rejected | superseded
+  approvedById   String?
+  approvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  skill          Skill     @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([skillId, hash])
+}
+
+model McpServer {
+  id              String    @id @default(uuid())
+  slug            String    @unique
+  name            String
+  description     String    @default("")
+  status          String    @default("active") // active | disabled | revoked
+  builtin         Boolean   @default(false)
+  activeVersionId String?
+  health          String    @default("unknown")
+  healthDetail    String?
+  healthCheckedAt DateTime?
+  tools           Json      @default("[]")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  versions        McpVersion[]
+}
+
+model McpVersion {
+  id             String    @id @default(uuid())
+  serverId       String
+  version        Int
+  transport      String // stdio | http
+  command        String?
+  args           String[]  @default([])
+  url            String?
+  envRefs        Json      @default("{}") // { ENV_NAME: credentialRefId }
+  headerRefs     Json      @default("{}") // { Header: credentialRefId }
+  requiredScopes String[]  @default([])
+  timeoutMs      Int       @default(30000)
+  fingerprint    String
+  status         String    @default("pending_approval")
+  approvedById   String?
+  approvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  server         McpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@unique([serverId, version])
+}
+
+model CapabilityGrant {
+  id             String    @id @default(uuid())
+  kind           String // skill | mcp
+  skillId        String?
+  mcpServerId    String?
+  scope          String // global | project | repository | task
+  projectId      String?
+  repositoryId   String?
+  taskId         String?
+  role           String?
+  agentId        String?
+  allowedTools   String[]  @default([])
+  access         String    @default("read") // read | write
+  approvalPolicy String    @default("none") // none | dry_run | human
+  mandatory      Boolean   @default(false)
+  createdById    String?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+}
+
+model SessionManifest {
+  id            String   @id @default(uuid())
+  runId         String   @unique
+  skills        Json     @default("[]")
+  mcp           Json     @default("[]")
+  grants        Json     @default("[]")
+  config        Json     @default("{}")
+  contextFiles  Json     @default("[]")
+  adapterModes  Json     @default("{}")
+  fingerprint   String
+  createdAt     DateTime @default(now())
+}
+
+// ───────────────────────────── Data sources, credentials, workers ─────────────────────────────
+
+model DataSource {
+  id              String   @id @default(uuid())
+  projectId       String
+  name            String
+  kind            String // postgres | mysql | local_dir | rest
+  config          Json     @default("{}")
+  credentialRefId String?
+  readOnly        Boolean  @default(true)
+  enabled         Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+}
+
+model CredentialRef {
+  id          String    @id @default(uuid())
+  name        String    @unique
+  kind        String
+  scope       String    @default("global")
+  projectId   String?
+  ciphertext  String
+  fingerprint String
+  createdById String?
+  createdAt   DateTime  @default(now())
+  rotatedAt   DateTime?
+  revokedAt   DateTime?
+}
+
+model Worker {
+  id              String   @id
+  name            String
+  host            String
+  status          String   @default("online") // online | offline | draining
+  capabilities    Json     @default("{}")
+  slots           Int      @default(3)
+  activeRuns      Int      @default(0)
+  version         String?
+  startedAt       DateTime @default(now())
+  lastHeartbeatAt DateTime @default(now())
+}
+
+// ───────────────────────────── GitLab, events, audit ─────────────────────────────
+
+model MergeRequest {
+  id             String    @id @default(uuid())
+  taskId         String
+  repositoryId   String
+  revisionId     String?
+  idempotencyKey String    @unique
+  sourceBranch   String
+  targetBranch   String
+  iid            Int?
+  url            String?
+  headSha        String?
+  status         String    @default("open")
+  ciStatus       String?
+  lastWebhookAt  DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([taskId])
+}
+
+model WebhookDelivery {
+  id         String   @id @default(uuid())
+  source     String
+  deliveryId String   @unique
+  event      String
+  payload    Json
+  receivedAt DateTime @default(now())
+  processed  Boolean  @default(false)
+}
+
+model Event {
+  id            String   @id @default(uuid())
+  sequence      BigInt   @unique @default(autoincrement())
+  type          String
+  occurredAt    DateTime @default(now())
+  projectId     String?
+  taskId        String?
+  runId         String?
+  workerId      String?
+  payload       Json     @default("{}")
+  schemaVersion Int      @default(1)
+
+  @@index([projectId, sequence])
+  @@index([taskId, sequence])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  at         DateTime @default(now())
+  actorType  String // user | system | hermes | agent | webhook
+  actorId    String?
+  action     String
+  targetType String?
+  targetId   String?
+  projectId  String?
+  details    Json     @default("{}")
+
+  @@index([at])
+  @@index([projectId, at])
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  projectId String?
+  taskId    String?
+  kind      String
+  title     String
+  body      String    @default("")
+  dedupeKey String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, dedupeKey])
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
