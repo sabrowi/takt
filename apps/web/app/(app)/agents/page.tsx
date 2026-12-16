@@ -4,7 +4,7 @@ import { api, del, patch, post } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { isAdmin, useMe } from '@/lib/me';
 import { ago } from '@/lib/format';
-import { Badge, Button, ErrorBox, Input, KV, Loading, PageHeader, Panel, Stat, StatGrid, Toggle, tableCls, useAction, type Tone } from '@/components/ui';
+import { Badge, Button, ErrorBox, Input, KV, Loading, PageHeader, Panel, Stat, StatGrid, Toggle, tableCls, useAction } from '@/components/ui';
 import { useRealtime } from '@/lib/realtime';
 
 import { HealthBadge, QUOTA_BLOCKED } from '@/components/status';
@@ -27,8 +27,8 @@ function ModelSection({ a, admin, onChange }: { a: any; admin: boolean; onChange
   const [open, setOpen] = useState(false);
   const [avail, setAvail] = useState<Available | null>(null);
   const [loadingAvail, setLoadingAvail] = useState(false);
-  const editable = admin && a.runtime !== 'hermes';
-  const canVerify = admin && a.runtime !== 'simulator' && a.runtime !== 'hermes';
+  const editable = admin;
+  const canVerify = admin && a.runtime !== 'simulator';
 
   const loadAvail = async (refresh = false) => {
     setLoadingAvail(true);
@@ -184,32 +184,18 @@ function AgentPanel({ a, pools, admin, onChange }: { a: any; pools: any[]; admin
   );
 }
 
-const HERMES_HEALTH: Record<string, [Tone, string]> = {
-  ok: ['ok', 'sehat'],
-  degraded: ['warn', 'terganggu'],
-  offline: ['bad', 'endpoint tidak terjangkau'],
-  not_installed: ['neutral', 'tidak terpasang'],
-};
-
-function HermesBadge({ health }: { health: string }) {
-  const [tone, label] = HERMES_HEALTH[health] ?? ['neutral', health];
-  return <Badge tone={tone}>{label}</Badge>;
-}
-
 export default function AgentsPage() {
   const me = useMe();
   const admin = isAdmin(me);
   const { data, error, loading, reload } = useApi<any>('/agents', { live: (e) => e.type === 'registry.changed' || e.type.startsWith('quota.status'), debounceMs: 1500 });
   const { data: pools } = useApi<any[]>('/quota-pools');
-  const { data: hermes } = useApi<any>('/hermes/status');
   const act = useAction();
   const { snapshot } = useRealtime();
-  const live = (snapshot?.agents ?? []).filter((a: any) => a.enabled && a.runtime !== 'hermes');
+  const live = (snapshot?.agents ?? []).filter((a: any) => a.enabled);
   if (loading && !data) return <Loading what="agent" />;
   if (!data) return <ErrorBox error={error} onRetry={reload} />;
-  const active = data.agents.filter((a: any) => a.runtime !== 'hermes' && (a.capabilities?.validated !== false || a.enabled));
-  const unvalidated = data.agents.filter((a: any) => a.runtime !== 'hermes' && a.capabilities?.validated === false && !a.enabled);
-  const hermesAgent = data.agents.find((a: any) => a.runtime === 'hermes');
+  const active = data.agents.filter((a: any) => a.capabilities?.validated !== false || a.enabled);
+  const unvalidated = data.agents.filter((a: any) => a.capabilities?.validated === false && !a.enabled);
   const orchEntries = ((data.roleConfigs ?? []).find((c: any) => c.scopeKey === 'global' && c.role === 'orchestrator')?.fallback ?? []) as Array<{ agentId: string; modelId?: string | null }>;
   const orchLabel = (e: { agentId: string; modelId?: string | null }) => {
     const a = data.agents.find((x: any) => x.id === e.agentId);
@@ -220,12 +206,12 @@ export default function AgentsPage() {
     <div className="space-y-3.5">
       <PageHeader
         title="Agents & Models"
-        subtitle="Runtime coding agent, model, kapabilitas adapter, dan routing role. Orkestrasi dijalankan mesin deterministik Takt; triage dapat memakai heuristik bawaan, coding agent, atau Hermes opsional."
+        subtitle="Runtime coding agent, model, kapabilitas adapter, dan routing role. Orkestrasi dijalankan mesin deterministik Takt; triage dapat memakai heuristik bawaan atau agent mana pun."
         actions={admin && <Button busy={act.busy} onClick={async () => (await act.run(() => post('/agents/discover'))) && reload()}>Deteksi ulang runtime</Button>}
       />
       <ErrorBox error={act.error} />
       <StatGrid>
-        <Stat label="Runtime adapter" value={active.length} sub="Coding agent terkonfigurasi" icon="bot" />
+        <Stat label="Runtime adapter" value={active.length} sub="Agent terkonfigurasi" icon="bot" />
         <Stat label="Eligible" value={live.filter((a: any) => a.health !== 'offline' && !QUOTA_BLOCKED.includes(a.quotaStatus) && a.activeRuns < a.maxConcurrency).length} sub="Sehat, quota tersedia, ada slot" icon="check" color="var(--ok)" />
         <Stat label="Assignment diblokir" value={live.filter((a: any) => QUOTA_BLOCKED.includes(a.quotaStatus)).length} sub="Quota habis / rate limit" icon="shield" color="var(--warn)" />
         <Stat label="Run aktif" value={live.reduce((n: number, a: any) => n + a.activeRuns, 0)} sub={`dari ${live.reduce((n: number, a: any) => n + a.maxConcurrency, 0)} slot paralel`} icon="pulse" />
@@ -260,35 +246,6 @@ export default function AgentsPage() {
         <p className="mb-1 text-xs text-muted">Urutan fallback dipakai scheduler: agent pertama yang eligible (health, quota, slot, capability) mendapat lease. Untuk Orchestrator (triage), daftar kosong berarti memakai heuristik bawaan Takt.</p>
         <RoleRouting configs={data.roleConfigs} agents={data.agents} editable={admin} onSaved={reload} />
       </Panel>
-      {hermesAgent && (
-        <Panel
-          title={
-            <span className="flex flex-wrap items-center gap-2">
-              Integrasi opsional: Hermes CLI <Badge>opsional</Badge>
-              {hermes && <HermesBadge health={hermes.health} />}
-            </span>
-          }
-          actions={
-            <Toggle
-              checked={hermesAgent.enabled}
-              disabled={!admin}
-              onChange={async (v) => (await act.run(() => patch(`/agents/${hermesAgent.id}`, { enabled: v }))) && reload()}
-              label="aktif"
-            />
-          }
-        >
-          <p className="mb-2 text-xs text-muted">Hermes tidak wajib untuk menjalankan Takt. Aktifkan integrasi ini bila ingin memilih Hermes CLI sebagai kandidat triage pada routing role Orchestrator.</p>
-          <KV
-            items={[
-              ['Status CLI', hermes ? <HermesBadge key="s" health={hermes.health} /> : '…'],
-              ['Versi', hermes?.version ?? '-'],
-              ['Model', hermes?.model ? `${hermes.model}${hermes.provider ? ` (provider ${hermes.provider})` : ''}` : '-'],
-              ['Endpoint', hermes?.endpoint ?? '-'],
-              ['Pemeriksaan', hermes?.detail ?? '-'],
-            ]}
-          />
-        </Panel>
-      )}
     </div>
   );
 }

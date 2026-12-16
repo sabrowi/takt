@@ -148,7 +148,7 @@ export class MissionService {
     const nodes: Array<{ id: string; type: string; label: string; status?: string; data?: Record<string, unknown> }> = [];
     const edges: Array<{ id: string; source: string; target: string; label?: string; animated?: boolean; kind: string }> = [];
     nodes.push({ id: 'orchestrator', type: 'orchestrator', label: 'Takt (orchestrator)', status: 'online', data: { triageMode: snap.orchestrator.mode, triageAgent: snap.orchestrator.active?.agentName ?? null } });
-    for (const a of snap.agents.filter((x) => x.enabled && x.runtime !== 'hermes')) {
+    for (const a of snap.agents.filter((x) => x.enabled)) {
       nodes.push({ id: `agent:${a.id}`, type: 'agent', label: a.name, status: a.activeRuns ? 'busy' : a.health === 'ok' ? 'idle' : a.health, data: { runtime: a.runtime, quota: a.quotaStatus } });
       edges.push({ id: `e-o-${a.id}`, source: 'orchestrator', target: `agent:${a.id}`, kind: 'manages' });
     }

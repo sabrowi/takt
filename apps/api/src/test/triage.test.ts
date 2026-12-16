@@ -45,18 +45,20 @@ test('normalizeTriage: rejects invalid LLM fields and preserves explicit choices
 });
 
 test('TriageService: uses built-in heuristic immediately when orchestrator routing is empty', async () => {
-  let hermesCalled = false;
+  let adapterCalled = false;
   const svc = new TriageService(
     { model: { findUnique: async () => null } } as any,
-    { candidates: async () => ({ list: [], pinnedStrict: false }) } as any,
+    {
+      candidates: async () => ({ list: [], pinnedStrict: false }),
+      adapterFor: () => ((adapterCalled = true), null),
+    } as any,
     {} as any,
-    { triageOne: async () => ((hermesCalled = true), null) } as any,
   );
   const r = await svc.triage(baseTask, { type: true, priority: true });
   assert.equal(r.source, 'heuristic');
   assert.equal(r.type, 'FEATURE');
   assert.equal(r.priority, 'low');
-  assert.equal(hermesCalled, false);
+  assert.equal(adapterCalled, false);
 });
 
 test('TriageService: runs coding agent adapter from orchestrator routing and records usage', async () => {
@@ -101,7 +103,6 @@ test('TriageService: runs coding agent adapter from orchestrator routing and rec
       recordUsage: async (u: any) => usageCalls.push(u),
       observe: async () => undefined,
     } as any,
-    { triageOne: async () => assert.fail('hermes should not be called') } as any,
   );
   const r = await svc.triage(baseTask, { type: false, priority: true });
   assert.equal(r.source, 'agent');
@@ -130,40 +131,59 @@ test('TriageService: falls back across disabled Hermes → exhausted agent → h
         pinnedStrict: false,
       }),
       unsupportedReason: (a: any) => (a.enabled ? null : `${a.name} dinonaktifkan.`),
+      adapterFor: () => assert.fail('ineligible agent must not be started'),
     } as any,
     { eligible: async () => ({ ok: false, reason: 'quota habis' }) } as any,
-    { triageOne: async () => assert.fail('disabled hermes must not be called') } as any,
   );
   const r1 = await svcHeuristic.triage(baseTask, { type: true, priority: false });
   assert.equal(r1.source, 'heuristic');
   assert.equal(r1.type, 'FEATURE');
   assert.match(r1.rationale, /Fallback heuristik/);
 
-  // 2) optional Hermes works when enabled and selected in orchestrator routing
+  // 2) Hermes runs through the same AgentAdapter path with its configured modelId
+  let usedModel: string | null = null;
   const svcHermes = new TriageService(
-    { model: { findUnique: async () => null } } as any,
+    { model: { findUnique: async () => ({ enabled: true }) } } as any,
     {
-      candidates: async () => ({ list: [{ agent: activeHermes, modelId: 'hermes', source: 'global' }], pinnedStrict: false }),
+      candidates: async () => ({ list: [{ agent: activeHermes, modelId: 'hermes_orchestrator', source: 'global' }], pinnedStrict: false }),
       unsupportedReason: () => null,
-    } as any,
-    {} as any,
-    {
-      triageOne: async () => ({
-        type: 'INVESTIGATION',
-        priority: 'high',
-        uiRelated: false,
-        complexity: 'moderate',
-        rationale: 'Dipilih lewat Hermes opsional.',
-        suggestedRoles: ['researcher'],
-        source: 'hermes',
-        agentId: 'hermes',
-        modelId: 'hermes',
-        durationMs: 420,
+      adapterFor: () => ({
+        start: (opts: any) => {
+          usedModel = opts.modelId;
+          return {
+            pid: null,
+            stop: async () => undefined,
+            done: Promise.resolve({
+              exitCode: 0,
+              sessionRef: null,
+              structuredOutput: {
+                type: 'INVESTIGATION',
+                priority: 'high',
+                uiRelated: false,
+                complexity: 'moderate',
+                rationale: 'Dipilih lewat Hermes adapter.',
+                suggestedRoles: ['researcher'],
+              },
+              finalText: '',
+              usage: null,
+              costUsd: null,
+              costKind: 'unknown',
+              errorClass: null,
+              error: null,
+              retryAt: null,
+              quota: [],
+              degraded: [],
+            }),
+          };
+        },
       }),
     } as any,
+    { eligible: async () => ({ ok: true }) } as any,
   );
   const r2 = await svcHermes.triage(baseTask, { type: false, priority: false });
   assert.equal(r2.source, 'hermes');
   assert.equal(r2.agentId, 'hermes');
+  assert.equal(r2.modelId, 'hermes_orchestrator');
+  assert.equal(usedModel, 'hermes_orchestrator');
   assert.equal(r2.type, 'INVESTIGATION');
 });

@@ -5,7 +5,6 @@ import { TriageResult } from '@takt/shared';
 import { PrismaService } from '../prisma.service';
 import { AgentsService } from '../agents/agents.service';
 import { QuotaService } from '../quota/quota.service';
-import { HermesService } from '../hermes/hermes.service';
 import { config } from '../config';
 import { ExplicitTriage, heuristicTriage, normalizeTriage, TRIAGE_SCHEMA, TRIAGE_SYSTEM_PROMPT, triagePrompt, TriageTaskInput } from './triage';
 
@@ -37,7 +36,6 @@ export class TriageService {
     private prisma: PrismaService,
     private agents: AgentsService,
     private quota: QuotaService,
-    private hermes: HermesService,
   ) {}
 
   async triage(task: TriageTaskInput, explicit: ExplicitTriage): Promise<TriageResult> {
@@ -55,12 +53,6 @@ export class TriageService {
       const why = this.agents.unsupportedReason(c.agent);
       if (why) {
         reasons.push(why);
-        continue;
-      }
-      if (c.agent.runtime === 'hermes') {
-        const res = await this.hermes.triageOne(task, explicit, fallback);
-        if (res) return { ...res, source: 'hermes', agentId: c.agent.id, modelId: c.modelId ?? 'hermes' };
-        reasons.push(`${c.agent.name}: gagal / timeout`);
         continue;
       }
       if (c.modelId) {
@@ -141,7 +133,7 @@ export class TriageService {
         }
         return {
           ...normalizeTriage(raw, fallback, explicit, task),
-          source: 'agent',
+          source: c.agent.runtime === 'hermes' ? 'hermes' : 'agent',
           agentId: c.agent.id,
           modelId: c.modelId,
           durationMs,

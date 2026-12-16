@@ -69,7 +69,7 @@ function fakeDb(opts: { probe: { ok: boolean; note: string }; roleConfigs?: any[
     task: { findMany: async () => opts.pinned ?? [] },
     taskRun: { count: async () => opts.liveRuns ?? 0 },
   };
-  const svc = new AgentsService(prisma, { log: async (e: any) => audit.push(e) } as any, { emit: async (e: any) => events.push(e) } as any, {} as any);
+  const svc = new AgentsService(prisma, { log: async (e: any) => audit.push(e) } as any, { emit: async (e: any) => events.push(e) } as any);
   svc.adapterFor = (() => ({
     verifyModel: async (modelId: string) => (probes.push(modelId), opts.probe),
   })) as any;
@@ -96,14 +96,17 @@ test('add model: saved only after verification succeeds', async () => {
   assert.equal(bad.events.length, 0);
 });
 
-test('add model: rejects bad ids, duplicates and hermes before any probe', async () => {
+test('add model: rejects bad ids, duplicates and unknown agents before any probe; hermes uses the same flow', async () => {
   const f = fakeDb({ probe: { ok: true, note: 'OK' } });
   await assert.rejects(f.svc.addModel('codex', { modelId: '--help' }, 'u1'), (e: any) => e.getStatus() === 400);
   await assert.rejects(f.svc.addModel('codex', { modelId: 42 }, 'u1'), (e: any) => e.getStatus() === 400);
   await assert.rejects(f.svc.addModel('codex', { modelId: 'gpt-6.2-sol' }, 'u1'), (e: any) => e.getStatus() === 409);
-  await assert.rejects(f.svc.addModel('hermes', { modelId: 'x' }, 'u1'), (e: any) => e.getStatus() === 400);
   await assert.rejects(f.svc.addModel('nope', { modelId: 'x' }, 'u1'), (e: any) => e.getStatus() === 404);
   assert.deepEqual(f.probes, []);
+  const hm = await f.svc.addModel('hermes', { modelId: 'arsitek' }, 'u1');
+  assert.equal(hm.modelId, 'arsitek');
+  assert.equal(hm.verified, true);
+  assert.deepEqual(f.probes, ['arsitek']);
 });
 
 test('remove model: blocked while routing, an open task or a live run uses it', async () => {

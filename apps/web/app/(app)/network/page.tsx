@@ -36,7 +36,7 @@ export default function NetworkPage() {
   const nodes = useMemo((): NetNode[] => {
     if (!snapshot) return [];
     const runs = snapshot.activeRuns ?? [];
-    const agents = (snapshot.agents ?? []).filter((a: any) => a.enabled && a.runtime !== 'hermes');
+    const agents = (snapshot.agents ?? []).filter((a: any) => a.enabled);
     const n = agents.length;
     return agents.map((a: any, i: number): NetNode => {
       const t = -Math.PI / 2 + (i * 2 * Math.PI) / Math.max(n, 1) + (n % 2 === 0 ? Math.PI / n : 0);

@@ -72,9 +72,7 @@ function RoleRow({ role, entries, inherited, agents, save, editable }: { role: s
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           <Select value={agentId} onChange={(e) => (setAgentId(e.target.value), setModelId(''))} className="h-7 w-44 text-xs" aria-label={`Agent untuk ${role}`}>
             <option value="">Tambah agent…</option>
-            {agents
-              .filter((a) => a.runtime !== 'hermes' || role === 'orchestrator')
-              .map((a) => (
+            {agents.map((a) => (
                 <option key={a.id} value={a.id} disabled={!a.enabled}>
                   {a.name}
                   {a.enabled ? '' : ' (nonaktif)'}

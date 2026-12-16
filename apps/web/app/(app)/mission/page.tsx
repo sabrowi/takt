@@ -70,7 +70,7 @@ export default function MissionPage() {
 
   if (!snapshot) return <Loading what="snapshot realtime" />;
   const runs = snapshot.activeRuns ?? [];
-  const agents = (snapshot.agents ?? []).filter((a: any) => a.enabled && a.runtime !== 'hermes');
+  const agents = (snapshot.agents ?? []).filter((a: any) => a.enabled);
   const online = snapshot.workers.filter((w: any) => !w.stale && w.status === 'online');
   const slots = online.reduce((n: number, w: any) => n + w.slots, 0);
   const used = online.reduce((n: number, w: any) => n + w.activeRuns, 0);

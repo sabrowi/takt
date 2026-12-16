@@ -10,7 +10,7 @@ import { SimulatorAdapter } from '../runner/adapters/simulator.adapter';
 import { AntigravityAdapter } from '../runner/adapters/antigravity.adapter';
 import { GrokAdapter } from '../runner/adapters/grok.adapter';
 import { OpenCodeAdapter } from '../runner/adapters/opencode.adapter';
-import { HermesService } from '../hermes/hermes.service';
+import { HermesAdapter } from '../runner/adapters/hermes.adapter';
 import type { AgentAdapter, ModelListing } from '../runner/adapters/types';
 import { MODEL_ID_RE } from '../runner/adapters/model-lists';
 import { run, scrubbedEnv } from '../common/exec';
@@ -52,7 +52,7 @@ export class AgentsService {
   private adapters = new Map<string, AgentAdapter>();
   private listings = new Map<string, { at: number; listing: AvailableModels }>();
 
-  constructor(private prisma: PrismaService, private audit: AuditService, private events: EventsService, private hermes: HermesService) {}
+  constructor(private prisma: PrismaService, private audit: AuditService, private events: EventsService) {}
 
   adapterFor(agent: Pick<Agent, 'id' | 'runtime'>): AgentAdapter | null {
     const key = `${agent.runtime}:${agent.id}`;
@@ -63,6 +63,7 @@ export class AgentsService {
     else if (agent.runtime === 'antigravity') a = new AntigravityAdapter();
     else if (agent.runtime === 'grok') a = new GrokAdapter();
     else if (agent.runtime === 'opencode') a = new OpenCodeAdapter();
+    else if (agent.runtime === 'hermes') a = new HermesAdapter();
     else if (agent.runtime === 'simulator' && config.enableSimulator) a = new SimulatorAdapter(agent.id);
     if (a) this.adapters.set(key, a);
     return a;
@@ -70,12 +71,6 @@ export class AgentsService {
 
   /** Why a runtime cannot be used, or null when it can (AC-03: unsupported runtime rejected with reason). */
   unsupportedReason(agent: Agent): string | null {
-    if (agent.runtime === 'hermes') {
-      if (!agent.enabled) return `${agent.name} dinonaktifkan.`;
-      if (agent.health === 'not_installed') return `${agent.name} tidak terpasang di worker.`;
-      if (agent.health === 'offline') return `${agent.name} offline: ${agent.healthDetail ?? ''}`;
-      return null;
-    }
     // the root cause first: a runtime without a validated adapter is unsupported whether or not it is enabled
     const adapter = this.adapterFor(agent);
     if (!adapter) {
@@ -122,12 +117,6 @@ export class AgentsService {
   }
 
   async discover(agent: Agent) {
-    if (agent.runtime === 'hermes') {
-      // orchestrator, not a worker adapter: installed binary + reachable model endpoint
-      const st = await this.hermes.status();
-      await this.prisma.agent.update({ where: { id: agent.id }, data: { version: st.versionShort, health: st.health, healthDetail: st.detail, healthCheckedAt: new Date() } });
-      return;
-    }
     const adapter = this.adapterFor(agent);
     if (!adapter) return;
     try {
@@ -242,7 +231,6 @@ export class AgentsService {
     if (!MODEL_ID_RE.test(modelId)) throw new BadRequestException('Id model tidak valid: huruf/angka di depan, tanpa spasi, maksimal 200 karakter.');
     const agent = await this.prisma.agent.findUnique({ where: { id: agentId } });
     if (!agent) throw new NotFoundException('Agent tidak ditemukan.');
-    if (agent.runtime === 'hermes') throw new BadRequestException('Model Hermes diatur di konfigurasi Hermes, bukan di sini.');
     if (!modelBelongsTo(agent, modelId)) throw new BadRequestException(`${modelId} bukan model untuk ${agent.name}; tambahkan di agent Antigravity yang sesuai (quota pool berbeda).`);
     if (await this.prisma.model.findUnique({ where: { agentId_modelId: { agentId, modelId } } })) throw new ConflictException(`${modelId} sudah terdaftar di ${agent.name}.`);
     const tier = typeof body.tier === 'number' && [1, 2, 3].includes(body.tier) ? body.tier : 2;
@@ -262,7 +250,6 @@ export class AgentsService {
   async removeModel(agentId: string, modelId: string, userId: string) {
     const agent = await this.prisma.agent.findUnique({ where: { id: agentId } });
     if (!agent) throw new NotFoundException('Agent tidak ditemukan.');
-    if (agent.runtime === 'hermes') throw new BadRequestException('Model Hermes diatur di konfigurasi Hermes, bukan di sini.');
     const model = await this.prisma.model.findUnique({ where: { agentId_modelId: { agentId, modelId } } });
     if (!model) throw new NotFoundException(`Model ${modelId} tidak terdaftar di ${agent.name}.`);
 

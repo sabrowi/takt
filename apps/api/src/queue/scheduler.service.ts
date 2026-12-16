@@ -432,7 +432,9 @@ export class SchedulerService implements OnModuleDestroy {
   /** Remove materialized credentials immediately after a run; keep logs. */
   private cleanupSession(runId: string) {
     const dir = path.join(config.dirs.sessions, runId);
-    for (const f of ['claude-mcp.json', 'codex-home', 'home', 'skills', 'claude-plugin']) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+    for (const f of ['claude-mcp.json', 'codex-home', 'hermes-home', 'agy-home', 'grok-home', 'grok-userhome', 'oc-home', 'oc-config', 'opencode.json', 'home', 'skills', 'claude-plugin']) {
+      fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+    }
   }
 
   /** Retention: purge old artifacts content and worktrees of finished tasks without active leases. */

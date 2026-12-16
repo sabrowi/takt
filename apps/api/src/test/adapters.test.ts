@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import * as http from 'http';
+import type { AddressInfo } from 'net';
 import { antigravityParser, AntigravityAdapter } from '../runner/adapters/antigravity.adapter';
 import { grokConfigToml, grokParser, GrokAdapter } from '../runner/adapters/grok.adapter';
 import { opencodeConfig, opencodeParser } from '../runner/adapters/opencode.adapter';
+import { cleanHermesOutput, HermesAdapter, hermesSessionConfig } from '../runner/adapters/hermes.adapter';
 import { emptyResult, extractJson, LineParser, parseRetry, reactiveQuota } from '../runner/adapters/jsonl-run';
 import { AgentEvent, classifyError } from '../runner/adapters/types';
 import { agyObservations, parseAgyUsage } from '../quota/collectors.service';
@@ -189,4 +192,38 @@ test('agy usage: groups map to weekly and 5-hour buckets; empty reset means the 
   const cg = agyObservations(rows, 'claude_gpt');
   assert.deepEqual(cg.map((o) => [o.key, o.usedPct, o.resetAt]), [['weekly', 0, null], ['five_hour', 0, null]]);
   assert.equal(cg[0].windowMins, 7 * 24 * 60);
+});
+
+test('hermes: isolated session config, arguments, output cleaning and model listing', async () => {
+  const cfg = hermesSessionConfig(
+    { model: { provider: 'custom', default: 'hermes', base_url: 'http://127.0.0.1:9/v1' } },
+    { cwd: '/w/repo', mcp: [{ name: 'takt-workspace', transport: 'stdio', command: 'node', args: ['takt-mcp.js'], env: { K: 'v' } }] },
+  );
+  assert.deepEqual(Object.keys(cfg.mcp_servers as Record<string, unknown>), ['takt-workspace']);
+  assert.deepEqual(cfg.plugins, { enabled: [] });
+  assert.deepEqual(cfg.terminal, { cwd: '/w/repo' });
+
+  const h = new HermesAdapter('hermes', '/nonexistent');
+  const devArgs = h.buildArgs({ role: 'developer', modelId: 'tukang', readOnly: false, allowedCommands: ['npm test'] }, 'do work');
+  assert.ok(devArgs.includes('-m') && devArgs.includes('tukang') && devArgs.includes('--yolo') && devArgs.includes('--ignore-rules'));
+  const roArgs = h.buildArgs({ role: 'reviewer', modelId: 'review', readOnly: true, allowedCommands: [] }, 'check');
+  assert.ok(!roArgs.includes('--yolo') && roArgs.includes('file'));
+  assert.equal(cleanHermesOutput('  ⚠ tirith security scanner enabled\r\n{"ok":true}\n'), '{"ok":true}');
+
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ data: [{ id: 'arsitek' }, { id: 'tukang' }, { id: 'arsitek' }] }));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'hw-hermes-'));
+  try {
+    const port = (srv.address() as AddressInfo).port;
+    fs.writeFileSync(path.join(base, 'config.yaml'), `model:\n  provider: custom\n  default: hermes\n  base_url: http://127.0.0.1:${port}/v1\n`);
+    const listed = await new HermesAdapter('hermes', base).listModels();
+    assert.equal(listed.source, 'cli');
+    assert.deepEqual(listed.models.map((m) => m.modelId), ['arsitek', 'tukang']);
+  } finally {
+    srv.close();
+    fs.rmSync(base, { recursive: true, force: true });
+  }
 });

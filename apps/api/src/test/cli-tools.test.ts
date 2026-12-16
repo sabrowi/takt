@@ -158,7 +158,7 @@ test('cli update: a pinned version rolls back; a failed step is recorded and rel
 });
 
 test('cli maintenance: an agent under update is skipped by the scheduler until it expires', () => {
-  const svc = new AgentsService({} as any, {} as any, {} as any, {} as any);
+  const svc = new AgentsService({} as any, {} as any, {} as any);
   svc.adapterFor = (() => ({})) as any;
   const agent: any = { id: 'opencode', name: 'OpenCode', runtime: 'opencode', enabled: true, capabilities: {}, health: 'ok', config: { maintenance: { action: 'update', until: new Date(Date.now() + 60_000).toISOString() } } };
   assert.match(svc.unsupportedReason(agent)!, /sedang di-update/);

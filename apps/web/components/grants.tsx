@@ -16,7 +16,7 @@ export function Grants({ kind, targetId, grants, tools, onChange }: { kind: 'ski
   useEffect(() => {
     if (!open) return;
     api('/projects').then(setProjects);
-    api('/agents').then((r) => setAgents(r.agents.filter((a: any) => a.enabled && a.runtime !== 'hermes')));
+    api('/agents').then((r) => setAgents(r.agents.filter((a: any) => a.enabled)));
   }, [open]);
   useEffect(() => {
     if (g.projectId) api(`/projects/${g.projectId}`).then((p) => setRepos(p.repositories));

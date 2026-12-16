@@ -92,7 +92,7 @@ async function agentsAndQuota() {
   const agents = [
     { id: 'claude-code', name: 'Claude Code', runtime: 'claude_code', roles: ALL, quotaPoolId: 'pool-claude', maxConcurrency: 2 },
     { id: 'codex', name: 'Codex CLI', runtime: 'codex', roles: ALL, quotaPoolId: 'pool-codex', maxConcurrency: 2 },
-    { id: 'hermes', name: 'Hermes CLI (opsional)', runtime: 'hermes', enabled: false, roles: ['orchestrator'], quotaPoolId: 'pool-hermes', maxConcurrency: 4 },
+    { id: 'hermes', name: 'Hermes CLI', runtime: 'hermes', roles: ALL, quotaPoolId: 'pool-hermes', maxConcurrency: 2 },
     { id: 'antigravity', name: 'Antigravity (Gemini)', runtime: 'antigravity', roles: ALL, quotaPoolId: 'pool-agy-gemini', maxConcurrency: 2 },
     { id: 'antigravity-claude', name: 'Antigravity (Claude)', runtime: 'antigravity', roles: ALL, quotaPoolId: 'pool-agy-claude', maxConcurrency: 2 },
     { id: 'grok-build', name: 'Grok Build', runtime: 'grok', roles: ALL, quotaPoolId: 'pool-grok', maxConcurrency: 2 },
@@ -105,11 +105,11 @@ async function agentsAndQuota() {
         ]
       : []),
   ];
-  // an existing agent keeps its enabled flag (admin choice); update name/pool and ensure orchestrator role on coding agents
+  // an existing agent keeps its enabled flag (admin choice); update name/pool and ensure all roles are available
   for (const a of agents) {
     const existingAgent = await prisma.agent.findUnique({ where: { id: a.id } });
     if (existingAgent) {
-      const roles = existingAgent.runtime !== 'hermes' && !existingAgent.roles.includes('orchestrator') ? ['orchestrator', ...existingAgent.roles] : existingAgent.roles;
+      const roles = Array.from(new Set([...a.roles, ...existingAgent.roles]));
       await prisma.agent.update({ where: { id: a.id }, data: { name: a.name, quotaPoolId: a.quotaPoolId, roles } });
     } else {
       await prisma.agent.create({ data: a });

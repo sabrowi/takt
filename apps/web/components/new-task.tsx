@@ -25,7 +25,7 @@ export function NewTaskDialog({ open, onClose, projectId: fixedProject, presetPr
       setProjects(p);
       if (!fixedProject && !projectId && p[0]) setProjectId(p[0].id);
     });
-    api('/agents').then((a) => setAgents(a.agents.filter((x: any) => x.enabled && x.runtime !== 'hermes')));
+    api('/agents').then((a) => setAgents(a.agents.filter((x: any) => x.enabled)));
     api('/skills').then((s) => setSkills(s.filter((x: any) => x.status === 'active')));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);

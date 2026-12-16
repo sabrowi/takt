@@ -52,7 +52,7 @@ export default function OfficePage() {
   const rooms: Room[] = useMemo(() => {
     if (!snapshot) return [];
     const runs = snapshot.activeRuns ?? [];
-    const orchestrating = ['thinking', 'reading', 'typing', 'terminal'].includes(activity.takt ?? activity.hermes ?? '');
+    const orchestrating = ['thinking', 'reading', 'typing', 'terminal'].includes(activity.takt ?? '');
     const triageInfo = snapshot.orchestrator?.active ? `Triage: ${snapshot.orchestrator.active.agentName}` : 'Triage: Heuristik Takt';
     const taktRoom: Room = {
       id: 'takt',
@@ -69,7 +69,7 @@ export default function OfficePage() {
       screen: runs.length || orchestrating ? 'var(--accent)' : undefined,
     };
     const agents = (snapshot.agents ?? [])
-      .filter((a: any) => a.enabled && a.runtime !== 'hermes')
+      .filter((a: any) => a.enabled)
       .map((a: any): Room => {
         const run = runs.find((r: any) => r.agentId === a.id);
         const act = activity[a.id];
@@ -93,10 +93,7 @@ export default function OfficePage() {
 
   if (!snapshot) return <Loading what="snapshot" />;
   const sel = rooms.find((r) => r.id === selected) ?? rooms[0];
-  const selEvents = events.filter((e) => {
-    const actor = eventActor(e, runAgent);
-    return sel.id === 'takt' ? actor === 'takt' || actor === 'hermes' : actor === sel.id;
-  });
+  const selEvents = events.filter((e) => eventActor(e, runAgent) === sel.id);
 
   return (
     <div>

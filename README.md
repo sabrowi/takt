@@ -1,6 +1,6 @@
 # Takt
 
-Takt is a self-hosted Kanban control room for orchestrating AI coding agents. A deterministic workflow engine in the backend owns task state, stage gates, leases, and approvals. Coding agents (Claude Code, Codex CLI, Antigravity, OpenCode, and Grok Build) execute work in isolated workspaces and can also handle task triage. Hermes CLI is supported as an optional triage integration rather than a required dependency.
+Takt is a self-hosted Kanban control room for orchestrating AI coding agents. A deterministic workflow engine in the backend owns task state, stage gates, leases, and approvals. Coding agents (Claude Code, Codex CLI, Antigravity, OpenCode, Grok Build, and Hermes CLI) execute work in isolated workspaces and can also handle task triage through the same role-routing configuration.
 
 Architecture notes, spike results, and known trade-offs are documented in [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
@@ -72,8 +72,7 @@ Takt separates workflow enforcement from LLM decisions:
 - Six Kanban columns (`BACKLOG`, `PLAN`, `NEED_RESPONSE`, `IN_PROGRESS`, `REVIEW`, `DONE`) and 10 task types (`FEATURE`, `BUG_FIX`, `HOTFIX`, `QUESTION`, `DATA_REQUEST`, `INVESTIGATION`, `REFACTOR`, `DOCUMENTATION`, `MAINTENANCE`, `CODE_REVIEW`) are enforced server-side by deterministic gate rules in `packages/shared/src/workflow.ts`.
 - Triage follows the `orchestrator` role routing chain configured in **Agents & Models**:
   - Leaving the `orchestrator` chain empty uses Takt's built-in deterministic heuristic (no LLM calls, no token usage).
-  - Adding any enabled coding agent (Claude Code, Codex, Antigravity, OpenCode, Grok Build) runs structured JSON triage with automatic fallback across the chain.
-  - Hermes CLI can be enabled in the optional integration panel on **Agents & Models** and added to `orchestrator` routing if desired.
+  - Adding any enabled agent (Claude Code, Codex, Antigravity, OpenCode, Grok Build, or Hermes CLI) runs structured JSON triage with automatic fallback across the chain.
   - If all configured triage agents are unavailable or fail, Takt falls back to the built-in heuristic while preserving any type or priority chosen manually by the user.
 
 ## Projects and repositories
@@ -99,7 +98,7 @@ The **Context** tab stores per-project markdown documents (`PROJECT.md`, `ARCHIT
 
 ## Agents, models, and CLI management
 
-- Model discovery in **Agents & Models** queries each runtime's CLI (`codex debug models`, `agy models`, `opencode models`, `grok models`; Claude Code uses a built-in catalog since the CLI has no list command). A model is only saved if a live verification probe succeeds. Failed re-verifications (such as quota exhaustion) keep the model registered; deleting a model is blocked while it is referenced in role routing, pinned by an open task, or executing an active run. Antigravity (Gemini) and Antigravity (Claude) only accept their respective model families because their quota pools are separate.
+- Model discovery in **Agents & Models** queries each runtime's CLI or configured endpoint (`codex debug models`, `agy models`, `opencode models`, `grok models`, Hermes `{base_url}/models`; Claude Code uses a built-in catalog since the CLI has no list command). A model is only saved if a live verification probe succeeds. Failed re-verifications (such as quota exhaustion) keep the model registered; deleting a model is blocked while it is referenced in role routing, pinned by an open task, or executing an active run. Antigravity (Gemini) and Antigravity (Claude) only accept their respective model families because their quota pools are separate.
 - The CLI install and update panel checks installed and latest versions for Claude Code, Codex, Antigravity, Grok Build, and OpenCode every 6 hours (or on demand). Admins can install missing CLIs via official installers, update via built-in updaters, or pin/roll back versions (all except Antigravity). During an install or update, that runtime stops accepting new leases; updates are refused if runs are active, and cross-major updates outside the adapter's validated major version require confirmation.
 
 ## Seed accounts and demo mode
