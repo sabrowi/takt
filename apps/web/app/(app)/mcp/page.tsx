@@ -94,7 +94,7 @@ export default function McpPage() {
   if (loading && !data) return <Loading what="MCP server" />;
   return (
     <div className="space-y-4">
-      <PageHeader title="MCP Servers" subtitle="Konfigurasi sekali, bind lewat grant (scope, role, agent, tools), dimaterialisasi per sesi dengan secret di-resolve saat runtime. Server bawaan hermes-workspace selalu tersedia." />
+      <PageHeader title="MCP Servers" subtitle="Konfigurasi sekali, bind lewat grant (scope, role, agent, tools), dimaterialisasi per sesi dengan secret di-resolve saat runtime. Server bawaan takt-workspace selalu tersedia." />
       {admin && <NewServer creds={creds ?? []} onDone={refresh} />}
       <ErrorBox error={error ?? act.error} onRetry={reload} />
       {(data ?? []).map((s) => {

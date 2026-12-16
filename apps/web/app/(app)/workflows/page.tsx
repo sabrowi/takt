@@ -1,12 +1,12 @@
 'use client';
-import { COLUMNS, COLUMN_LABELS, TASK_TYPES, WORKFLOWS, pathNotation } from '@hw/shared';
+import { COLUMNS, COLUMN_LABELS, TASK_TYPES, WORKFLOWS, pathNotation } from '@takt/shared';
 import { Badge, PageHeader, Panel, tableCls } from '@/components/ui';
 import { roleLabel } from '@/components/status';
 
 const REQ: Record<string, { label: string; tone: 'ok' | 'neutral' | 'warn' }> = { required: { label: 'wajib', tone: 'ok' }, optional: { label: 'opsional', tone: 'neutral' }, skip: { label: 'dilewati', tone: 'warn' } };
 
 const GATES: Array<[string, string]> = [
-  ['Backlog → Plan', 'Task punya tipe (dari triage Hermes atau dipilih manual) dan semua dependency blocking sudah Done.'],
+  ['Backlog → Plan', 'Task punya tipe (dari triage otomatis atau dipilih manual) dan semua dependency blocking sudah Done.'],
   ['Plan → In Progress', 'Plan disetujui bila tipe mewajibkan; desain disetujui bila task UI membutuhkan desain; tidak ada pertanyaan blocking terbuka.'],
   ['→ Need Response', 'Hanya sistem: pertanyaan klarifikasi agent, approval plan/desain, izin tulis folder non-git, eskalasi revisi. Tidak bisa di-drag manual.'],
   ['In Progress → Review', 'Completion report tersimpan, perubahan dibekukan (commit di worktree), test dijalankan runner (exit code asli; tanpa command = not run).'],

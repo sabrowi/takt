@@ -93,7 +93,7 @@ export class McpService {
 
   async setStatus(user: AuthUser, serverId: string, status: 'active' | 'disabled' | 'revoked', emergency = false) {
     const s = await this.prisma.mcpServer.findUniqueOrThrow({ where: { id: serverId } });
-    if (s.builtin && status !== 'active') throw new BadRequestException('MCP internal hermes-workspace tidak dapat dinonaktifkan.');
+    if (s.builtin && status !== 'active') throw new BadRequestException('MCP internal takt-workspace tidak dapat dinonaktifkan.');
     await this.prisma.mcpServer.update({ where: { id: serverId }, data: { status } });
     let stopped = 0;
     if (emergency && status !== 'active') {
@@ -122,7 +122,7 @@ export class McpService {
     const v = versionId ? await this.prisma.mcpVersion.findUnique({ where: { id: versionId } }) : await this.prisma.mcpVersion.findFirst({ where: { serverId }, orderBy: { version: 'desc' } });
     if (!v) throw new NotFoundException('Belum ada versi.');
     const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
-    const client = new Client({ name: 'hermes-workspace-registry', version: '0.1.0' });
+    const client = new Client({ name: 'takt-registry', version: '0.1.0' });
     const { env, headers } = await this.resolveSecrets(v);
     const started = Date.now();
     try {

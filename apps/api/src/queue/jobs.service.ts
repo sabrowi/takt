@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { PRIORITY_WEIGHT, Priority } from '@hw/shared';
+import { PRIORITY_WEIGHT, Priority } from '@takt/shared';
 import { PrismaService, Tx } from '../prisma.service';
 import { EventsService } from '../events/events.service';
 

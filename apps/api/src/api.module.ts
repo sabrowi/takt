@@ -9,6 +9,7 @@ import { CredentialsController } from './credentials/credentials.controller';
 import { ArtifactsController } from './artifacts/artifacts.controller';
 import { QuotaController } from './quota/quota.controller';
 import { AgentsController } from './agents/agents.controller';
+import { CliToolsService } from './agents/cli-tools.service';
 import { RegistryController } from './registry/registry.controller';
 import { DataSourcesController } from './datasources/datasources.controller';
 import { WebhookController } from './gitlab/webhook.controller';
@@ -34,6 +35,6 @@ import { HealthController } from './health.controller';
     InternalSessionController,
     MissionController,
   ],
-  providers: [RealtimeGateway, { provide: APP_GUARD, useClass: AuthGuard }],
+  providers: [RealtimeGateway, CliToolsService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class ApiModule {}

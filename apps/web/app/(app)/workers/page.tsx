@@ -10,7 +10,7 @@ export default function WorkersPage() {
     <div className="space-y-4">
       <PageHeader title="Workers" subtitle="Proses yang menjalankan sesi agent. Lease kedaluwarsa (tanpa heartbeat) di-fence dan job dikirim ulang." />
       <ErrorBox error={error} onRetry={reload} />
-      {(data ?? []).length === 0 && <Empty title="Belum ada worker">Jalankan proses worker (pm2: hw-worker). Worker mendaftar otomatis saat start.</Empty>}
+      {(data ?? []).length === 0 && <Empty title="Belum ada worker">Jalankan proses worker (pm2: takt-worker). Worker mendaftar otomatis saat start.</Empty>}
       {(data ?? []).map((w) => (
         <Panel
           key={w.id}

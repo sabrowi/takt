@@ -47,8 +47,8 @@ export class ReportService {
         await git(wsPath, ['add', '-A'], { env });
         const tree = await gitOut(wsPath, ['write-tree'], env);
         const parent = await headSha(wsPath);
-        head = (await git(wsPath, ['commit-tree', tree, '-p', parent, '-m', `hw checkpoint ${seq} (${reason})`])).stdout.trim();
-        ref = `refs/hw/checkpoints/TASK-${task.number}/${seq}`;
+        head = (await git(wsPath, ['commit-tree', tree, '-p', parent, '-m', `takt checkpoint ${seq} (${reason})`])).stdout.trim();
+        ref = `refs/takt/checkpoints/TASK-${task.number}/${seq}`;
         await git(wsPath, ['update-ref', ref, head]);
         const stat = await gitOut(wsPath, ['diff', '--shortstat', parent, head]);
         diffStat = { shortstat: stat, files: (await gitOut(wsPath, ['diff', '--name-only', parent, head])).split('\n').filter(Boolean).slice(0, 200) };
@@ -94,7 +94,7 @@ export class ReportService {
     const staged = (await gitOut(wsPath, ['diff', '--cached', '--name-only'])).split('\n').filter(Boolean);
     const violations = staged.filter((f) => isProtected(f, repo.protectedPaths));
     if (staged.length) {
-      await git(wsPath, ['commit', '-m', `TASK-${task.number}: ${task.title} (revision ${revision.number})`, '-m', `Hermes-Workspace-Task: ${task.id}`]);
+      await git(wsPath, ['commit', '-m', `TASK-${task.number}: ${task.title} (revision ${revision.number})`, '-m', `Takt-Task: ${task.id}`]);
     }
     const head = await headSha(wsPath);
     await this.prisma.revision.update({ where: { id: revision.id }, data: { headSha: head, frozenAt: new Date(), status: 'frozen' } });

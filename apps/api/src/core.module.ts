@@ -11,8 +11,10 @@ import { QuestionsService } from './workflow/questions.service';
 import { NotificationsService } from './workflow/notifications.service';
 import { OrchestratorService } from './workflow/orchestrator.service';
 import { ResponsesService } from './workflow/responses.service';
+import { TriageService } from './workflow/triage.service';
 import { TasksService } from './tasks/tasks.service';
 import { ProjectsService } from './projects/projects.service';
+import { ContextRefreshService } from './projects/context-refresh.service';
 import { CredentialsService } from './credentials/credentials.service';
 import { ArtifactsService } from './artifacts/artifacts.service';
 import { QuotaService } from './quota/quota.service';
@@ -40,8 +42,10 @@ const providers = [
   NotificationsService,
   OrchestratorService,
   ResponsesService,
+  TriageService,
   TasksService,
   ProjectsService,
+  ContextRefreshService,
   CredentialsService,
   ArtifactsService,
   QuotaService,

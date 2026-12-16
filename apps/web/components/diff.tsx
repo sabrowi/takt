@@ -1,6 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { useApi } from '@/lib/hooks';
+import { lineDiff } from '@/lib/line-diff';
 import { cx, Loading } from './ui';
 
 interface FileDiff {
@@ -57,6 +58,27 @@ export function DiffView({ versionId }: { versionId: string }) {
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Line diff of two texts held in memory (e.g. a context document and the AI's proposal for it). */
+export function TextDiff({ before, after, maxH = 480 }: { before: string; after: string; maxH?: number }) {
+  const lines = useMemo(() => lineDiff(before, after), [before, after]);
+  const add = lines.filter((l) => l.op === '+').length;
+  const del = lines.filter((l) => l.op === '-').length;
+  return (
+    <div className="overflow-hidden rounded-md border border-line">
+      <div className="bg-panel-2 px-3 py-1.5 text-right font-mono text-[12px]">
+        <span className="text-ok">+{add}</span> <span className="text-bad">-{del}</span>
+      </div>
+      <pre className="overflow-auto bg-code text-[12px] leading-5 scroll-thin" style={{ maxHeight: maxH }}>
+        {lines.map((l, i) => (
+          <div key={i} className={cx('px-3 whitespace-pre-wrap break-words', l.op === '+' && 'bg-ok/10 text-ok', l.op === '-' && 'bg-bad/10 text-bad')}>
+            {`${l.op} ${l.text}`}
+          </div>
+        ))}
+      </pre>
     </div>
   );
 }

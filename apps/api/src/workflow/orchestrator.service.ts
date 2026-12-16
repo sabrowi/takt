@@ -1,18 +1,21 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma, Task } from '@prisma/client';
-import { Column, PlanContent, Priority, TaskType, WORKFLOWS } from '@hw/shared';
+import { Column, PlanContent, Priority, TaskType, WORKFLOWS } from '@takt/shared';
 import { PrismaService, Tx } from '../prisma.service';
 import { JobsService } from '../queue/jobs.service';
 import { EventsService } from '../events/events.service';
 import { AuditService } from '../audit/audit.service';
 import { projectSettings, WorkflowService } from './workflow.service';
 import { QuestionsService } from './questions.service';
+import { NotificationsService } from './notifications.service';
+import { forgeOf } from '../gitlab/forge';
+import { CONTEXT_REFRESH } from '../projects/context-refresh';
 
 const WORK_KIND: Record<string, string> = { developer: 'implement', researcher: 'answer', data_analyst: 'answer', reviewer: 'answer' };
 
 /**
  * Deterministic coordinator that decides the next step for a task after any event
- * (triage, plan, approval, run end, review, MR). Hermes informs *how* (triage/strategy),
+ * (triage, plan, approval, run end, review, MR). Optional triage LLM informs *how* (classification),
  * this service decides *whether* a step may happen; all moves still go through WorkflowService gates.
  * Safe to call repeatedly: every enqueue is idempotent and runs under the task row lock.
  */
@@ -27,7 +30,25 @@ export class OrchestratorService {
     private events: EventsService,
     private audit: AuditService,
     private questions: QuestionsService,
+    private notifications: NotificationsService,
   ) {}
+
+  /**
+   * A reviewed change in a repository without a GitLab/GitHub connection is not pushed anywhere: say where the
+   * branch is so a human can merge it.
+   */
+  private async announceLocalBranch(tx: Tx, task: Task, rev: { id: string; branch: string | null }) {
+    const link = await tx.taskRepository.findFirst({ where: { taskId: task.id }, include: { repository: true } });
+    const repo = link?.repository;
+    if (!repo || repo.kind === 'local_dir' || !rev.branch) return;
+    const forge = forgeOf(repo);
+    if (forge.kind !== 'none') return;
+    const report = await tx.completionReport.findUnique({ where: { revisionId: rev.id } });
+    if (!((report?.gitFacts as { changedFiles?: number } | null)?.changedFiles ?? 0)) return;
+    const where = repo.kind === 'remote_git' ? `clone server ${repo.localPath} (belum di-push)` : repo.localPath;
+    await this.events.emit({ type: 'branch.ready', projectId: task.projectId, taskId: task.id, payload: { branch: rev.branch, repository: repo.name, path: repo.localPath, reason: forge.reason } }, tx);
+    await this.notifications.notifyProject(tx, task.projectId, { kind: 'mr', taskId: task.id, title: `Branch siap di-merge: TASK-${task.number}`, body: `${rev.branch} di ${where}. Tanpa MR/PR karena ${forge.reason}.`, dedupeKey: `branch:${task.id}:${rev.id}` });
+  }
 
   async advance(taskId: string): Promise<void> {
     const followups = new Set<string>();
@@ -96,7 +117,8 @@ export class OrchestratorService {
           return false;
         }
         const isRevision = task.substatus === 'revision_required';
-        if (!settings.autoStart && !isRevision) return false;
+        // a context refresh was asked for by a click in the Context tab: it starts without waiting for autoStart
+        if (!settings.autoStart && !isRevision && task.purpose !== CONTEXT_REFRESH) return false;
         if (task.substatus === 'escalated') return false;
         await this.ensureRevision(tx, task);
         const fresh = await tx.task.findUniqueOrThrow({ where: { id: task.id } });
@@ -210,6 +232,7 @@ export class OrchestratorService {
             await this.workflow.patch(task.id, { substatus: 'finalizing', phase: 'creating merge request' }, tx);
             return false;
           }
+          if (!ctx.requiresMr && rev.branch) await this.announceLocalBranch(tx, task, rev);
           await this.workflow.transition(task.id, 'DONE', sys, { reason: 'review_approved' }, tx);
           return true;
         }
@@ -270,7 +293,7 @@ export class OrchestratorService {
       const d = created.get(dep);
       if (a && d) await tx.taskDependency.create({ data: { taskId: a, dependsOnId: d } });
     }
-    await this.audit.log({ actorType: 'hermes', action: 'task.split_cross_repo', targetType: 'task', targetId: parent.id, projectId: parent.projectId, details: { children: [...created.entries()] } }, tx);
+    await this.audit.log({ actorType: 'orchestrator', action: 'task.split_cross_repo', targetType: 'task', targetId: parent.id, projectId: parent.projectId, details: { children: [...created.entries()] } }, tx);
   }
 
   private async aggregateChildren(tx: Tx, parent: Task, children: Task[]) {

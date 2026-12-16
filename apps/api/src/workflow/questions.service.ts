@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, Question, Task } from '@prisma/client';
-import { Column } from '@hw/shared';
+import { Column } from '@takt/shared';
 import { PrismaService, Tx } from '../prisma.service';
 import { EventsService } from '../events/events.service';
 import { WorkflowService } from './workflow.service';

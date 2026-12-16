@@ -1,7 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { AdapterCapabilities } from '@hw/shared';
+import type { AdapterCapabilities } from '@takt/shared';
 import { slugify } from '../../common/git';
+import { heuristicTriage } from '../../workflow/triage';
 import { AdapterResult, AdapterStartOptions, AgentAdapter, AgentEvent, MaterializedMcp, MaterializedSkill, RunningSession } from './types';
 
 /**
@@ -32,7 +33,7 @@ export class SimulatorAdapter implements AgentAdapter {
       mcpTransports: [],
       quotaVisibility: 'reactive',
       structuredOutput: true,
-      roles: ['planner', 'designer', 'developer', 'reviewer', 'researcher', 'data_analyst'],
+      roles: ['orchestrator', 'planner', 'designer', 'developer', 'reviewer', 'researcher', 'data_analyst'],
       notes: ['Simulator deterministik untuk demo/E2E. Resume dari checkpoint (bukan native).', 'Skill di-inject lewat prompt (degraded).'],
     };
   }
@@ -74,6 +75,18 @@ export class SimulatorAdapter implements AgentAdapter {
       for (const f of files.slice(0, 3)) await emit({ kind: 'file.reading', data: { path: f } });
 
       switch (opts.role) {
+        case 'orchestrator': {
+          const h = heuristicTriage({ title: opts.hooks?.taskTitle ?? '', description: desc, type: 'FEATURE', priority: 'normal' });
+          base.structuredOutput = {
+            type: h.type,
+            priority: h.priority,
+            uiRelated: h.uiRelated,
+            complexity: h.complexity,
+            rationale: `Triage simulasi (${this.agentId}).`,
+            suggestedRoles: h.suggestedRoles,
+          };
+          break;
+        }
         case 'planner': {
           const ask = has('plan-question') && !/Jawaban manusia/.test(opts.prompt);
           const steps = bullet(desc, /^\s*[-*]\s+(?!\[)(.+)$/gm).slice(0, 8);
@@ -107,7 +120,7 @@ export class SimulatorAdapter implements AgentAdapter {
         case 'developer': {
           const hooks = opts.hooks!;
           if (has('question') && hooks.isFirstAttempt && !/Jawaban manusia/.test(opts.prompt)) {
-            await emit({ kind: 'tool', data: { name: 'mcp__hermes_workspace__request_human_input' } });
+            await emit({ kind: 'tool', data: { name: 'mcp__takt_workspace__request_human_input' } });
             await hooks.requestHumanInput({ title: 'Simulasi: endpoint mana yang dipakai?', body: 'Agent butuh klarifikasi sebelum lanjut.', options: ['/v1/pay', '/v2/pay'], recommended: '/v2/pay' });
             return { ...base, suspendedForQuestion: true, finalText: 'waiting for human input' };
           }
@@ -217,7 +230,7 @@ export class SimulatorAdapter implements AgentAdapter {
             base.structuredOutput = { summary: 'Tidak ada query/data source pada deskripsi.', answer: 'Butuh blok ```sql``` dan [source:nama].', functionalChanges: [], reasons: [], acceptanceCriteria: [], knownLimitations: [], deploymentNotes: '', securityImpact: 'Read-only.' };
             break;
           }
-          await emit({ kind: 'tool', data: { name: 'mcp__hermes_workspace__export_data' } });
+          await emit({ kind: 'tool', data: { name: 'mcp__takt_workspace__export_data' } });
           const exp = await (opts.hooks as any).exportData({ dataSourceName: src, sql, format: desc.includes('[format:xlsx]') ? 'xlsx' : desc.includes('[format:json]') ? 'json' : 'csv' });
           base.structuredOutput = {
             summary: `Export ${exp.rows} baris dari ${src}.`,

@@ -12,7 +12,48 @@ export class PathPolicyError extends Error {
  * Canonicalize a worker-side path and make sure it stays inside an allowed root.
  * Blocks traversal (`..`), relative paths and symlink escapes (realpath is checked, not the literal path).
  */
-export function validateWorkerPath(input: string, opts: { mustExist?: boolean; roots?: string[] } = {}): string {
+/** Folder names that hold secrets wherever they appear under a root. */
+const SECRET_NAME = /^(bwdata|bitwarden|vaultwarden)/i;
+/**
+ * A folder holding one of these directly is a home directory (keys, shell history, agent logins): never a workspace.
+ * Project-level agent folders (.claude/, .codex/ with settings or skills) are not markers: repositories have them.
+ */
+const HOME_MARKERS = ['.ssh', '.gnupg', '.aws', '.kube', '.password-store', '.bashrc', '.profile', '.bash_history', '.zshrc', '.claude.json'];
+
+/**
+ * Takt itself (its .env, master key, credentials file, backups) plus TAKT_DENIED_PATHS / HW_DENIED_PATHS. An allowed root
+ * inside a zone (data/repos) is still usable: the more specific root wins.
+ */
+export function protectedZones(): string[] {
+  const appRoot = path.resolve(__dirname, '../../../..');
+  const extra = (process.env.TAKT_DENIED_PATHS ?? process.env.HW_DENIED_PATHS ?? '').split(',').map((s) => s.trim()).filter((s) => path.isAbsolute(s));
+  return [...new Set([appRoot, config.dataDir, ...extra].map((z) => safeRealpath(path.resolve(z))))];
+}
+
+const within = (p: string, base: string) => p === base || p.startsWith(base + path.sep);
+
+/**
+ * Why a canonical path may not be used, or null. `browse` only keeps secrets out of view; `workspace` (the default:
+ * a folder agents will work in) also refuses a root itself, a folder above a protected zone and home directories.
+ */
+export function deniedReason(real: string, roots: string[], purpose: 'browse' | 'workspace' = 'workspace'): string | null {
+  const root = roots.filter((r) => within(real, r)).sort((a, b) => b.length - a.length)[0];
+  if (!root) return null;
+  const segments = path.relative(root, real).split(path.sep).filter(Boolean);
+  if (segments.some((s) => s.startsWith('.'))) return 'folder tersembunyi (berawalan titik) tidak boleh dipakai';
+  if (segments.some((s) => SECRET_NAME.test(s))) return 'folder berisi data rahasia (password manager)';
+  for (const zone of protectedZones()) {
+    if (within(real, zone) && !within(root, zone)) return 'folder aplikasi Takt (berisi .env, kunci dan backup)';
+  }
+  if (purpose === 'browse') return null;
+  if (real === root) return `pilih subfolder project, bukan root ${root} itu sendiri`;
+  if (protectedZones().some((zone) => within(zone, real) && zone !== real)) return 'folder ini memuat folder aplikasi Takt';
+  const marker = HOME_MARKERS.find((m) => fs.existsSync(path.join(real, m)));
+  if (marker) return `folder ini tampak seperti folder home (berisi ${marker}); pilih subfolder project-nya`;
+  return null;
+}
+
+export function validateWorkerPath(input: string, opts: { mustExist?: boolean; roots?: string[]; purpose?: 'browse' | 'workspace' } = {}): string {
   const roots = (opts.roots ?? config.allowedRoots).map((r) => safeRealpath(path.resolve(r)));
   if (!input || typeof input !== 'string') throw new PathPolicyError('path_required', 'Path wajib diisi.');
   if (input.includes('\0')) throw new PathPolicyError('path_invalid', 'Path mengandung karakter tidak valid.');
@@ -36,6 +77,8 @@ export function validateWorkerPath(input: string, opts: { mustExist?: boolean; r
   if (!inside) {
     throw new PathPolicyError('path_outside_allowed_roots', `Path di luar allowed roots: ${real}. Allowed: ${roots.join(', ')}`);
   }
+  const denied = deniedReason(real, roots, opts.purpose ?? 'workspace');
+  if (denied) throw new PathPolicyError('path_denied', `Path ditolak: ${real}: ${denied}.`);
   return real;
 }
 

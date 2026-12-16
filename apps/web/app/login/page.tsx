@@ -28,10 +28,19 @@ function LoginForm() {
   };
 
   return (
-    <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-md border border-line bg-panel p-6">
+    <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-xl border border-line bg-panel p-6">
+      <div className="flex items-center gap-2.5">
+        <span aria-hidden className="grid size-[35px] place-items-center rounded-[10px] bg-accent text-[22px] font-extrabold text-accent-ink">T</span>
+        <span>
+          <strong className="block text-[15px] tracking-[-0.3px]">
+            Takt<span className="text-accent">.</span>
+          </strong>
+          <small className="block text-[10px] tracking-[0.4px] text-muted uppercase">Engineering workspace</small>
+        </span>
+      </div>
       <div>
-        <h1 className="text-base font-semibold">Hermes Workspace</h1>
-        <p className="text-[13px] text-muted">Masuk untuk mengelola task dan agent.</p>
+        <h1 className="text-[19px] font-[680] tracking-[-0.5px]">Masuk</h1>
+        <p className="text-xs text-muted">Kelola task, agent, dan approval di workspace Anda.</p>
       </div>
       <Field label="Email">
         <Input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@example.com" />

@@ -3,10 +3,11 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as readline from 'readline';
-import type { AdapterCapabilities } from '@hw/shared';
+import type { AdapterCapabilities } from '@takt/shared';
 import { run, scrubbedEnv, killTree, withLimits } from '../../common/exec';
 import { redact } from '../../common/redact';
-import { AdapterResult, AdapterStartOptions, AgentAdapter, AgentEvent, classifyError, MaterializedMcp, MaterializedSkill, RunningSession } from './types';
+import { AdapterResult, AdapterStartOptions, AgentAdapter, AgentEvent, classifyError, MaterializedMcp, MaterializedSkill, ModelListing, RunningSession } from './types';
+import { parseCodexModels } from './model-lists';
 
 const tomlStr = (s: string) => JSON.stringify(s);
 
@@ -19,6 +20,13 @@ const tomlStr = (s: string) => JSON.stringify(s);
 export class CodexAdapter implements AgentAdapter {
   readonly runtime = 'codex';
   constructor(private bin = process.env.HW_CODEX_BIN ?? 'codex', private userCodexHome = process.env.HW_CODEX_HOME ?? path.join(os.homedir(), '.codex')) {}
+
+  /** The catalog this Codex build offers the login (refreshed from the server, bundled when offline). */
+  async listModels(scratchDir: string): Promise<ModelListing> {
+    const r = await run(this.bin, ['debug', 'models'], { timeoutMs: 60_000, env: scrubbedEnv(), cwd: scratchDir });
+    if (r.code !== 0) throw new Error(redact(r.stderr || r.stdout).replace(/\s+/g, ' ').slice(0, 200) || `exit ${r.code}`);
+    return { models: parseCodexModels(r.stdout), source: 'cli', from: 'codex debug models' };
+  }
 
   async getStatus() {
     const r = await run(this.bin, ['--version'], { timeoutMs: 15_000, env: scrubbedEnv() });
@@ -42,7 +50,7 @@ export class CodexAdapter implements AgentAdapter {
       mcpTransports: ['stdio', 'http'],
       quotaVisibility: 'direct',
       structuredOutput: true,
-      roles: ['planner', 'designer', 'developer', 'reviewer', 'researcher', 'data_analyst'],
+      roles: ['orchestrator', 'planner', 'designer', 'developer', 'reviewer', 'researcher', 'data_analyst'],
       notes: [
         'exec --json events: command_execution, file_change, mcp_tool_call, todo_list, turn.completed usage.',
         'Tidak ada event baca file terstruktur; aktivitas baca ditampilkan sebagai command.',

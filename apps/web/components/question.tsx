@@ -35,26 +35,26 @@ export function QuestionCard({ q, task, onDone, canDecide = true }: { q: any; ta
   };
 
   return (
-    <article className="rounded-md border border-line bg-panel">
-      <header className="flex flex-wrap items-start justify-between gap-2 border-b border-line px-3 py-2">
-        <div className="min-w-0">
-          <div className="text-[13px] font-semibold">{q.title}</div>
-          <div className="text-xs text-muted">
-            {task && (
-              <>
-                <Link href={`/tasks/${task.id}`} className="hover:underline">
-                  {task.key} {task.title}
-                </Link>{' '}
-                ·{' '}
-              </>
-            )}
-            {q.requestingRole ? `${roleLabel(q.requestingRole)} · ` : ''}
-            {ago(q.createdAt)}
-          </div>
+    <article className="rounded-lg border border-line bg-panel">
+      <header className="px-4 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="min-w-0 truncate text-xs text-muted">
+            {task ? (
+              <Link href={`/tasks/${task.id}`} className="hover:text-text hover:underline">
+                {task.key}
+                {task.project?.key ? ` · ${task.project.key}` : ''} · {task.title}
+              </Link>
+            ) : null}
+          </span>
+          <Badge color={q.kind === 'escalation' ? 'var(--bad)' : 'var(--warn)'}>{KIND_LABEL[q.kind] ?? q.kind}</Badge>
         </div>
-        <Badge tone={q.kind === 'escalation' ? 'bad' : isApproval ? 'accent' : 'warn'}>{KIND_LABEL[q.kind] ?? q.kind}</Badge>
+        <h2 className="mt-3 text-sm font-semibold tracking-[-0.2px]">{q.title}</h2>
+        <p className="mt-0.5 text-[11px] text-muted">
+          {q.requestingRole ? `Diminta ${roleLabel(q.requestingRole)} · ` : ''}
+          {ago(q.createdAt)}
+        </p>
       </header>
-      <div className="space-y-3 p-3">
+      <div className="space-y-3 p-4 pt-3">
         {q.body && <p className="whitespace-pre-wrap text-[13px] leading-5">{q.body}</p>}
         {q.kind === 'approval_plan' && q.targetId && <PlanForQuestion taskId={taskId} planId={q.targetId} />}
         {q.kind === 'approval_design' && q.targetId && <PrototypePreview versionId={q.targetId} height={460} />}

@@ -124,7 +124,7 @@ export class SkillsService {
     const slug = parsed.manifest.name;
     let skill = await this.prisma.skill.findUnique({ where: { slug } });
     if (!skill) {
-      skill = await this.prisma.skill.create({ data: { slug, name: slug, description: parsed.manifest.description, owner: user.email, source, sourceRef, compatibleAgents: ['claude_code', 'codex', 'simulator'] } });
+      skill = await this.prisma.skill.create({ data: { slug, name: slug, description: parsed.manifest.description, owner: user.email, source, sourceRef, compatibleAgents: ['claude_code', 'codex', 'antigravity', 'grok', 'opencode', 'simulator'] } });
     }
     const existing = await this.prisma.skillVersion.findUnique({ where: { skillId_hash: { skillId: skill.id, hash } } });
     if (existing) return { skill, version: existing, duplicate: true };

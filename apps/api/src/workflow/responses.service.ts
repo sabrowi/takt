@@ -97,7 +97,7 @@ export class ResponsesService {
             await tx.task.update({ where: { id: taskId }, data: { currentRevisionId: next.id, revisionCount: { increment: 1 } } });
             if (task.column !== 'BACKLOG') await this.workflow.transition(taskId, 'BACKLOG', { type: 'system' }, { reason: 'escalation_approved', substatus: 'revision_required', execState: 'idle' }, tx);
             else await tx.task.update({ where: { id: taskId }, data: { substatus: 'revision_required', execState: 'idle' } });
-            await tx.comment.create({ data: { taskId, authorKind: 'hermes', body: `Revisi ${next.number} disetujui manusia setelah eskalasi.${input.text ? ` Catatan: ${input.text}` : ''}` } });
+            await tx.comment.create({ data: { taskId, authorKind: 'orchestrator', body: `Revisi ${next.number} disetujui manusia setelah eskalasi.${input.text ? ` Catatan: ${input.text}` : ''}` } });
           } else if (decision === 'rejected') {
             await tx.task.update({ where: { id: taskId }, data: { canceledAt: new Date(), execState: 'canceled', substatus: 'archived' } });
           }

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { ROLES } from '@hw/shared';
+import { ROLES } from '@takt/shared';
 import { api, del, post } from '@/lib/api';
 import { Badge, Button, ErrorBox, Input, Select, Toggle, useAction } from './ui';
 import { roleLabel } from './status';

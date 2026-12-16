@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Internal MCP server "hermes-workspace" (PRD §12). Runs as a stdio child of each agent session with a
+ * Internal MCP server "takt-workspace". Runs as a stdio child of each agent session with a
  * run-scoped token. Every tool call is validated server-side (InternalSessionController) against the
  * session identity and task scope; no tool can change arbitrary state or merge.
  * Uses the low-level Server API with plain JSON Schemas (input is validated again by the backend).
@@ -9,9 +9,9 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
-const API = process.env.HW_API_URL ?? 'http://127.0.0.1:4310/api';
-const TOKEN = process.env.HW_SESSION_TOKEN ?? '';
-const ROLE = process.env.HW_SESSION_ROLE ?? '';
+const API = process.env.TAKT_API_URL ?? process.env.HW_API_URL ?? 'http://127.0.0.1:4310/api';
+const TOKEN = process.env.TAKT_SESSION_TOKEN ?? process.env.HW_SESSION_TOKEN ?? '';
+const ROLE = process.env.TAKT_SESSION_ROLE ?? process.env.HW_SESSION_ROLE ?? '';
 
 interface ToolDef {
   name: string;
@@ -58,11 +58,17 @@ const TOOLS: ToolDef[] = [
   },
 ];
 
-if (ROLE === 'data_analyst') {
-  TOOLS.push(
-    { name: 'query_data_source', description: 'Run a read-only SELECT on a project data source (row-limited, PII redacted, audited).', inputSchema: { type: 'object', properties: { source: str, sql: str }, required: ['source', 'sql'] }, path: '/data/query', method: 'POST' },
-    { name: 'export_data', description: 'Export a read-only query result as a CSV/JSON/XLSX artifact.', inputSchema: { type: 'object', properties: { source: str, sql: str, format: { type: 'string', enum: ['csv', 'json', 'xlsx'] } }, required: ['source', 'sql'] }, path: '/data/export', method: 'POST' },
-  );
+// data tools: all for the data analyst and for registry discovery (Test connection); the reviewer of a data request
+// gets query only (HW_SESSION_DATA_TOOLS=query). The backend checks the session token again on every call.
+const DATA_TOOLS =
+  ROLE === 'data_analyst' || process.env.TAKT_MCP_DISCOVERY === '1' || process.env.HW_MCP_DISCOVERY === '1'
+    ? ['query', 'export']
+    : (process.env.TAKT_SESSION_DATA_TOOLS ?? process.env.HW_SESSION_DATA_TOOLS ?? '').split(',');
+if (DATA_TOOLS.includes('query')) {
+  TOOLS.push({ name: 'query_data_source', description: 'Run a read-only SELECT on a project data source (row-limited, PII redacted, audited).', inputSchema: { type: 'object', properties: { source: str, sql: str }, required: ['source', 'sql'] }, path: '/data/query', method: 'POST' });
+}
+if (DATA_TOOLS.includes('export')) {
+  TOOLS.push({ name: 'export_data', description: 'Export a read-only query result as a CSV/JSON/XLSX artifact.', inputSchema: { type: 'object', properties: { source: str, sql: str, format: { type: 'string', enum: ['csv', 'json', 'xlsx'] } }, required: ['source', 'sql'] }, path: '/data/export', method: 'POST' });
 }
 
 async function call(def: ToolDef, args: unknown) {
@@ -76,7 +82,7 @@ async function call(def: ToolDef, args: unknown) {
   return text;
 }
 
-const server = new Server({ name: 'hermes-workspace', version: '0.1.0' }, { capabilities: { tools: {} } });
+const server = new Server({ name: 'takt-workspace', version: '0.1.0' }, { capabilities: { tools: {} } });
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),

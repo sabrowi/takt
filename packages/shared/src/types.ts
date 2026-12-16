@@ -40,7 +40,10 @@ export interface TriageResult {
   complexity: 'simple' | 'moderate' | 'complex';
   rationale: string;
   suggestedRoles: AgentRole[];
-  source: 'hermes' | 'heuristic';
+  source: 'heuristic' | 'agent' | 'hermes';
+  agentId?: string | null;
+  modelId?: string | null;
+  durationMs?: number;
 }
 
 export interface CompletionNarrative {

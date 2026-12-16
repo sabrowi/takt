@@ -3,7 +3,7 @@ import { Agent, Job, Lease, Prisma, TaskRun } from '@prisma/client';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import type { AdapterCapabilities, AgentRole } from '@hw/shared';
+import type { AdapterCapabilities, AgentRole } from '@takt/shared';
 import { PrismaService } from '../prisma.service';
 import { EventsService } from '../events/events.service';
 import { PgListener } from '../events/pg-listener';

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Agent, Prisma, Task } from '@prisma/client';
 import * as fs from 'fs';
 import * as path from 'path';
-import type { AdapterCapabilities, AgentRole } from '@hw/shared';
+import type { AdapterCapabilities, AgentRole } from '@takt/shared';
 import { PrismaService } from '../prisma.service';
 import { McpService } from './mcp.service';
 import { stableHash } from '../common/crypto';
@@ -64,7 +64,7 @@ export class ManifestService {
       out.skills.push({ skillId, slug: skill.slug, versionId: v.id, hash: v.hash, storagePath: v.storagePath, mandatory });
     }
 
-    // MCP servers (the internal hermes-workspace server is always available to its own session)
+    // MCP servers (the internal takt-workspace server is always available to its own session)
     const builtin = await this.prisma.mcpServer.findMany({ where: { builtin: true, status: 'active' } });
     const mcpIds = new Set([...grants.filter((g) => g.kind === 'mcp' && g.mcpServerId).map((g) => g.mcpServerId!), ...task.requiredMcpIds, ...builtin.map((b) => b.id)]);
     for (const serverId of mcpIds) {
@@ -91,7 +91,8 @@ export class ManifestService {
         if (mandatory) missing.push(`MCP ${label}: transport ${v.transport} tidak didukung ${agent.runtime}`);
         continue;
       }
-      const discovered = ((server.tools as Array<{ name: string }>) ?? []).map((t) => t.name);
+      // tools are discovery results ({ name, ... }); older rows hold plain names
+      const discovered = ((server.tools as Array<string | { name: string }>) ?? []).map((t) => (typeof t === 'string' ? t : t.name)).filter(Boolean);
       const allowed = isBuiltin ? ['*'] : Array.from(new Set(serverGrants.flatMap((g) => (g.allowedTools.length ? g.allowedTools : ['*']))));
       const tools = allowed.includes('*') ? (discovered.length ? discovered : ['*']) : allowed.filter((t) => !discovered.length || discovered.includes(t));
       const access = serverGrants.some((g) => g.access === 'write') ? 'write' : 'read';

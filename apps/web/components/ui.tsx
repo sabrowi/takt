@@ -1,7 +1,10 @@
 'use client';
 import clsx from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import Link from 'next/link';
 import { forwardRef, useEffect, useRef, useState } from 'react';
+import { Icon, type IconName } from './icons';
+import { agentColor, agentInitials } from '@/lib/palette';
 
 /** clsx + tailwind-merge: later classes (from callers) override conflicting base utilities such as w-full. */
 export const cx = (...a: Parameters<typeof clsx>) => twMerge(clsx(...a));
@@ -16,12 +19,12 @@ export const Button = forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<H
       ref={ref}
       disabled={disabled || busy}
       className={cx(
-        'inline-flex items-center justify-center gap-1.5 rounded-md border font-medium whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
-        size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-[13px]',
-        variant === 'primary' && 'bg-accent text-accent-ink border-transparent hover:brightness-110',
-        variant === 'default' && 'bg-panel-2 border-line text-text hover:border-muted',
-        variant === 'ghost' && 'border-transparent text-muted hover:text-text hover:bg-panel-2',
-        variant === 'danger' && 'border-bad/50 text-bad hover:bg-bad/10',
+        'inline-flex items-center justify-center gap-[7px] rounded-md border font-semibold whitespace-nowrap transition-[filter,background-color,border-color] disabled:opacity-45 disabled:cursor-not-allowed',
+        size === 'sm' ? 'h-7 px-2.5 text-[11px]' : 'h-8 px-[11px] text-xs',
+        variant === 'primary' && 'bg-accent text-accent-ink border-accent hover:brightness-110',
+        variant === 'default' && 'bg-panel border-line-strong text-text hover:brightness-125',
+        variant === 'ghost' && 'border-transparent bg-transparent text-muted hover:text-text hover:bg-panel-2',
+        variant === 'danger' && 'bg-panel border-line-strong text-bad hover:bg-bad/10',
         className,
       )}
       {...rest}
@@ -37,46 +40,76 @@ export function Spinner({ className }: { className?: string }) {
 }
 
 export type Tone = 'neutral' | 'ok' | 'warn' | 'bad' | 'info' | 'accent';
-export function Badge({ tone = 'neutral', children, className, title }: { tone?: Tone; children: React.ReactNode; className?: string; title?: string }) {
+const TONE_VAR: Record<Tone, string> = { neutral: 'var(--muted)', ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)', info: 'var(--info)', accent: 'var(--accent)' };
+
+/** Tinted label; `color` (any CSS color or var) wins over `tone`. */
+export function Badge({ tone = 'neutral', color, children, className, title }: { tone?: Tone; color?: string; children: React.ReactNode; className?: string; title?: string }) {
   return (
-    <span
-      title={title}
-      className={cx(
-        'inline-flex items-center gap-1 rounded-sm border px-1.5 py-px text-[11px] font-medium leading-4 whitespace-nowrap',
-        tone === 'neutral' && 'border-line text-muted',
-        tone === 'ok' && 'border-ok/40 text-ok bg-ok/10',
-        tone === 'warn' && 'border-warn/40 text-warn bg-warn/10',
-        tone === 'bad' && 'border-bad/40 text-bad bg-bad/10',
-        tone === 'info' && 'border-info/40 text-info bg-info/10',
-        tone === 'accent' && 'border-accent/50 text-accent bg-accent/10',
-        className,
-      )}
-    >
+    <span title={title} className={cx('tag', className)} style={{ '--c': color ?? TONE_VAR[tone] } as React.CSSProperties}>
       {children}
     </span>
   );
 }
 
+/** Colored dot for a real state (stage, live connection, project color). */
+export function Dot({ color, className, title }: { color: string; className?: string; title?: string }) {
+  return <span className={cx('dot', className)} style={{ '--c': color } as React.CSSProperties} title={title} aria-hidden={title ? undefined : true} />;
+}
+
+/** Square agent mark (T = Takt, C = Claude Code, X = Codex, H = Hermes). */
+export function AgentMark({ id, name, className }: { id?: string | null; name?: string | null; className?: string }) {
+  const c = agentColor(id);
+  return (
+    <span
+      aria-hidden
+      className={cx('grid size-[19px] shrink-0 place-items-center rounded-[5px] text-[10px] font-extrabold', className)}
+      style={{ color: c, background: `color-mix(in srgb, ${c} 15%, transparent)` }}
+    >
+      {agentInitials(id, name)}
+    </span>
+  );
+}
+
+/** Stat card: label + icon on top, one real number, a short qualifier. */
+export function Stat({ label, value, sub, icon, color }: { label: string; value: React.ReactNode; sub?: React.ReactNode; icon?: IconName; color?: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-line bg-panel px-[15px] py-[13px]">
+      <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+        <span className="truncate">{label}</span>
+        {icon && <Icon name={icon} />}
+      </div>
+      <strong className="text-[26px] leading-[1.1] font-[650] tracking-[-1px]" style={color ? { color } : undefined}>
+        {value}
+      </strong>
+      {sub && <small className="text-[11px] text-muted">{sub}</small>}
+    </div>
+  );
+}
+
+export function StatGrid({ children, cols = 4 }: { children: React.ReactNode; cols?: 3 | 4 }) {
+  return <div className={cx('mb-6 grid grid-cols-2 gap-2 sm:gap-3', cols === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3')}>{children}</div>;
+}
+
 export function Panel({ title, actions, children, className, bodyClass }: { title?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string; bodyClass?: string }) {
   return (
-    <section className={cx('min-w-0 rounded-md border border-line bg-panel', className)}>
+    <section className={cx('min-w-0 rounded-lg border border-line bg-panel', className)}>
       {(title || actions) && (
-        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line px-3 py-2">
-          <h2 className="text-[13px] font-semibold">{title}</h2>
-          <div className="flex items-center gap-2">{actions}</div>
+        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pt-4">
+          <h2 className="flex items-center gap-2 text-sm font-semibold tracking-[-0.2px]">{title}</h2>
+          <div className="flex flex-wrap items-center gap-2">{actions}</div>
         </header>
       )}
-      <div className={cx('overflow-x-auto p-3', bodyClass)}>{children}</div>
+      <div className={cx('overflow-x-auto p-4', (title || actions) && 'pt-3', bodyClass)}>{children}</div>
     </section>
   );
 }
 
 export function PageHeader({ title, subtitle, actions }: { title: React.ReactNode; subtitle?: React.ReactNode; actions?: React.ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 className="text-lg font-semibold">{title}</h1>
-        {subtitle && <p className="mt-0.5 text-[13px] text-muted">{subtitle}</p>}
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="min-w-0">
+        <h1 className="mb-1.5 text-[22px] leading-tight font-[680] tracking-[-0.9px] sm:text-[25px]">{title}</h1>
+        {subtitle && <p className="max-w-3xl text-xs text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -85,15 +118,15 @@ export function PageHeader({ title, subtitle, actions }: { title: React.ReactNod
 
 export function Field({ label, hint, children, className }: { label: string; hint?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <label className={cx('flex flex-col gap-1 text-[13px]', className)}>
-      <span className="font-medium">{label}</span>
+    <label className={cx('flex flex-col gap-1.5 text-[13px]', className)}>
+      <span className="text-[11px] font-medium text-muted">{label}</span>
       {children}
       {hint && <span className="text-xs text-muted">{hint}</span>}
     </label>
   );
 }
 
-const inputCls = 'h-8 w-full rounded-md border border-line bg-bg px-2 text-[13px] text-text placeholder:text-muted/70 focus:border-accent focus:outline-none';
+const inputCls = 'h-8 w-full rounded-[6px] border border-line bg-bg px-2.5 text-[13px] text-text placeholder:text-muted/80 focus:border-accent focus:outline-none';
 export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...rest }, ref) {
   return <input ref={ref} className={cx(inputCls, className)} {...rest} />;
 });
@@ -119,17 +152,17 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: Array<{ id: T; label: React.ReactNode; count?: number | null }>; value: T; onChange: (v: T) => void }) {
   return (
-    <div role="tablist" className="mb-3 flex gap-1 overflow-x-auto border-b border-line scroll-thin">
+    <div role="tablist" className="mb-[18px] flex gap-[17px] overflow-x-auto border-b border-line scroll-thin">
       {tabs.map((t) => (
         <button
           key={t.id}
           role="tab"
           aria-selected={value === t.id}
           onClick={() => onChange(t.id)}
-          className={cx('-mb-px border-b-2 px-3 py-1.5 text-[13px] whitespace-nowrap', value === t.id ? 'border-accent text-text font-medium' : 'border-transparent text-muted hover:text-text')}
+          className={cx('-mb-px border-b-2 px-px pt-[9px] pb-[11px] text-xs font-semibold whitespace-nowrap', value === t.id ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-text')}
         >
           {t.label}
-          {t.count ? <span className="ml-1.5 rounded-sm bg-panel-2 px-1 text-[11px] text-muted">{t.count}</span> : null}
+          {t.count ? <span className="ml-1.5 rounded-[4px] bg-panel-2 px-1.5 text-[10px] text-muted">{t.count}</span> : null}
         </button>
       ))}
     </div>
@@ -149,25 +182,67 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
       ref={ref}
       onClose={onClose}
       onCancel={onClose}
-      className={cx('m-auto max-h-[90vh] w-[calc(100%-2rem)] rounded-md border border-line bg-panel p-0 text-text shadow-2xl backdrop:bg-black/60', wide ? 'max-w-4xl' : 'max-w-lg')}
+      className={cx('m-auto max-h-[92vh] w-[calc(100%-2rem)] rounded-xl border border-line-strong bg-panel p-0 text-text shadow-2xl backdrop:bg-[#06070ab0]', wide ? 'max-w-4xl' : 'max-w-[510px]')}
     >
-      <header className="flex items-center justify-between border-b border-line px-4 py-2.5">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        <button aria-label="Tutup" className="text-muted hover:text-text" onClick={onClose}>
-          ✕
+      <header className="flex items-center justify-between px-[22px] pt-5 pb-1">
+        <h2 className="text-[19px] font-semibold tracking-[-0.4px]">{title}</h2>
+        <button aria-label="Tutup" className="grid size-8 place-items-center rounded-md text-muted hover:bg-panel-2 hover:text-text" onClick={onClose}>
+          <Icon name="close" />
         </button>
       </header>
-      <div className="max-h-[calc(90vh-48px)] overflow-y-auto p-4">{open ? children : null}</div>
+      <div className="max-h-[calc(92vh-60px)] overflow-y-auto px-[22px] pt-3 pb-[22px]">{open ? children : null}</div>
     </dialog>
   );
 }
 
 export function Empty({ title, children, action }: { title: string; children?: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="rounded-md border border-dashed border-line px-4 py-6 text-center">
+    <div className="rounded-lg border border-dashed border-line px-4 py-6 text-center">
       <p className="text-[13px] font-medium">{title}</p>
       {children && <p className="mx-auto mt-1 max-w-md text-xs text-muted">{children}</p>}
       {action && <div className="mt-3">{action}</div>}
+    </div>
+  );
+}
+
+/** A navigation link styled as a button (reference .btn): use for "Buka board", "Periksa", page-header jumps. */
+export function LinkButton({ href, children, icon, primary, className, title }: { href: string; children?: React.ReactNode; icon?: IconName; primary?: boolean; className?: string; title?: string }) {
+  return (
+    <Link
+      href={href}
+      title={title}
+      className={cx(
+        'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-[11px] text-xs font-semibold whitespace-nowrap',
+        primary ? 'bg-accent text-accent-ink hover:bg-accent-strong' : 'border border-line-strong bg-panel hover:bg-panel-2',
+        className,
+      )}
+    >
+      {icon && <Icon name={icon} />}
+      {children}
+    </Link>
+  );
+}
+
+/** One row of a panel list (reference .listrow): leading mark, growing text block, trailing action. */
+export function ListRow({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div className={cx('flex min-w-0 items-center gap-2.5 border-b border-line py-3 last:border-b-0', className)}>{children}</div>;
+}
+export function RowText({ title, sub, children }: { title: React.ReactNode; sub?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className="min-w-0 flex-1">
+      <strong className="block truncate text-xs font-semibold">{title}</strong>
+      {sub && <small className="block truncate text-[11px] text-muted">{sub}</small>}
+      {children}
+    </div>
+  );
+}
+
+/** Tinted callout for a real condition (quota blocked, no worker online). Always carries text, never color alone. */
+export function Notice({ tone = 'warn', children, className }: { tone?: 'warn' | 'bad' | 'info' | 'ok'; children: React.ReactNode; className?: string }) {
+  const c = `var(--${tone})`;
+  return (
+    <div className={cx('rounded-lg border px-3 py-2.5 text-xs', className)} style={{ color: c, borderColor: `color-mix(in srgb, ${c} 35%, transparent)`, background: `color-mix(in srgb, ${c} 9%, transparent)` }}>
+      {children}
     </div>
   );
 }
@@ -228,7 +303,7 @@ export function KV({ items }: { items: Array<[string, React.ReactNode]> }) {
   );
 }
 
-export const tableCls = 'w-full text-[13px] [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:text-muted [&_th]:border-b [&_th]:border-line [&_td]:px-2 [&_td]:py-1.5 [&_td]:border-b [&_td]:border-line/60 [&_td]:align-top';
+export const tableCls = 'w-full text-xs [&_th]:px-3 [&_th]:py-3 [&_th]:text-left [&_th]:text-[10px] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-[0.6px] [&_th]:text-muted [&_td]:px-3 [&_td]:py-3 [&_td]:border-t [&_td]:border-line [&_td]:align-top';
 
 export function Mono({ children, className }: { children: React.ReactNode; className?: string }) {
   return <code className={cx('rounded-sm bg-code px-1 py-px font-mono text-[12px]', className)}>{children}</code>;
@@ -237,8 +312,8 @@ export function Mono({ children, className }: { children: React.ReactNode; class
 export function ProgressBar({ value, max, tone = 'accent' }: { value: number; max: number; tone?: 'accent' | 'ok' | 'warn' | 'bad' }) {
   const pct = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
   return (
-    <div className="h-1.5 w-full overflow-hidden rounded-sm bg-panel-2" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-      <div className={cx('h-full', tone === 'accent' && 'bg-accent', tone === 'ok' && 'bg-ok', tone === 'warn' && 'bg-warn', tone === 'bad' && 'bg-bad')} style={{ width: `${pct}%` }} />
+    <div className="h-[5px] w-full overflow-hidden rounded-full bg-line-strong" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <div className={cx('h-full rounded-full', tone === 'accent' && 'bg-accent', tone === 'ok' && 'bg-ok', tone === 'warn' && 'bg-warn', tone === 'bad' && 'bg-bad')} style={{ width: `${pct}%` }} />
     </div>
   );
 }

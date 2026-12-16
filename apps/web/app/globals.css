@@ -1,67 +1,121 @@
 @import "tailwindcss";
 
 /*
- * Hermes Workspace theme. Dark is the default because the dashboard is a long-running control room for
- * agents (dev tool); a working light theme is provided via the toggle. One accent (amber) marks primary
- * actions and focus only. Status colors are reserved for real states.
+ * Takt theme:
+ * near-black surfaces, one lavender accent for primary actions, focus and the active nav item, and
+ * status colors reserved for real states (stage, run, quota). Dark is the default (long-running control
+ * room); the light theme is the same system with darker tones so every text pair stays ≥ 4.5:1.
  */
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg: #f6f6f4;
+  --bg: #f4f4f7;
+  --side: #ececf1;
   --panel: #ffffff;
-  --panel-2: #f0f0ed;
-  --line: #dcdcd6;
-  --text: #1b1d21;
-  --muted: #61656e;
-  --accent: #b86e00;
+  --panel-2: #f1f1f5;
+  --lane: #f0f0f4;
+  --line: #dedfe6;
+  --line-strong: #c9cbd6;
+  --text: #1b1c22;
+  --muted: #5b6072;
+  --label: #646a7c;
+  --accent: #5b45d0;
   --accent-ink: #ffffff;
-  --ok: #1f7a43;
-  --warn: #946200;
-  --bad: #b42318;
-  --info: #2f6690;
-  --code: #f3f3ef;
+  --accent-soft: #e7e3fb;
+  --accent-strong: #4a35bf;
+  --ok: #16795a;
+  --warn: #94600b;
+  --bad: #b8323f;
+  --info: #2c5fb8;
+  --review: #a4532c;
+  --code: #f1f1f5;
+  --terminal: #f7f7fa;
+  --plus-bg: #e3f4ec;
+  --minus-bg: #fbe6e8;
 }
 .dark {
-  --bg: #111316;
-  --panel: #181b1f;
-  --panel-2: #1f2328;
-  --line: #2c3138;
-  --text: #e4e6ea;
-  --muted: #9097a1;
-  --accent: #e3a33a;
-  --accent-ink: #1a1307;
-  --ok: #4cc27c;
-  --warn: #e0b34c;
-  --bad: #f2685e;
-  --info: #7fb3dc;
-  --code: #14171a;
+  --bg: #101116;
+  --side: #15161d;
+  --panel: #191b23;
+  --panel-2: #1e202a;
+  --lane: #14151c;
+  --line: #2a2d38;
+  --line-strong: #343744;
+  --text: #e9eaf0;
+  --muted: #9499aa;
+  --label: #80869a;
+  --accent: #a596ff;
+  --accent-ink: #171329;
+  --accent-soft: #28243c;
+  --accent-strong: #c1b6ff;
+  --ok: #61c5a3;
+  --warn: #edbb72;
+  --bad: #f18991;
+  --info: #78a8f3;
+  --review: #de9c79;
+  --code: #14161d;
+  --terminal: #101218;
+  --plus-bg: #17382d;
+  --minus-bg: #41252b;
 }
 
 @theme inline {
   --color-bg: var(--bg);
+  --color-side: var(--side);
   --color-panel: var(--panel);
   --color-panel-2: var(--panel-2);
+  --color-lane: var(--lane);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-text: var(--text);
   --color-muted: var(--muted);
+  --color-label: var(--label);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-strong: var(--accent-strong);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
   --color-info: var(--info);
+  --color-review: var(--review);
   --color-code: var(--code);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-terminal: var(--terminal);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-  --radius-sm: 4px;
-  --radius-md: 6px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 9px;
 }
 
 html, body { height: 100%; }
-body { background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 14px; -webkit-font-smoothing: antialiased; }
+body { background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 13px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 *:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 pre, code { font-family: var(--font-mono); }
 .scroll-thin { scrollbar-width: thin; }
+button:not(:disabled), [role="button"], a { cursor: pointer; }
+
+/* tinted label used for stage, type and state tags: border and fill come from the one --c color */
+.tag { --c: var(--muted); display: inline-flex; align-items: center; gap: 5px; border: 1px solid color-mix(in srgb, var(--c) 28%, transparent); background: color-mix(in srgb, var(--c) 11%, transparent); color: var(--c); border-radius: 5px; padding: 1px 6px; font-size: 11px; line-height: 1.4; font-weight: 500; white-space: nowrap; }
+.dot { --c: var(--ok); display: inline-block; width: 8px; height: 8px; border-radius: 9999px; background: var(--c); flex: none; }
+
+/* Virtual Office: a floor plan drawn with CSS. --c is the agent color (shirt), --screen the live activity color. */
+.office-floor { --tile: #252e39; --grout: #313b47; --room: #202935; --room-line: #485163; --room-label: #9eabc2; border: 1px solid #454b5d; border-radius: 8px; padding: 20px; background: repeating-linear-gradient(0deg, var(--tile) 0, var(--tile) 23px, var(--grout) 24px), repeating-linear-gradient(90deg, transparent 0, transparent 23px, var(--grout) 24px); }
+:root:not(.dark) .office-floor { --tile: #e6e8ee; --grout: #d3d7e0; --room: #f9f9fb; --room-line: #b9bfcc; --room-label: #555c6e; border-color: #c9cdd8; }
+.office-room { position: relative; display: block; width: 100%; min-height: 150px; padding: 12px; text-align: center; background: var(--room); border: 2px solid var(--room-line); border-radius: 5px; }
+.office-room:hover { border-color: var(--accent); }
+.office-room[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.office-room.away .office-person { display: none; }
+.office-room.offline { opacity: .6; }
+.office-room-label { font-size: 9px; text-transform: uppercase; letter-spacing: 1px; color: var(--room-label); }
+.office-desk { height: 42px; width: 78px; background: #916f54; margin: 15px auto 0; border: 3px solid #b68c65; border-radius: 2px; position: relative; }
+.office-monitor { position: absolute; width: 43px; height: 26px; background: #151e28; border: 4px solid #646d7e; left: 14px; top: -9px; box-shadow: 0 2px #1b2029; }
+.office-monitor::before { content: ""; position: absolute; left: 4px; top: 3px; width: 23px; height: 2px; background: var(--screen, #626a76); box-shadow: 0 5px var(--screen, #626a76), 0 10px var(--screen, #626a76); }
+.office-monitor.on::before { animation: hw-blink 1.5s steps(2) infinite; }
+.office-person { position: absolute; left: 28px; bottom: -18px; width: 23px; height: 24px; background: var(--c); border: 3px solid #151c25; border-radius: 4px; }
+.office-person::before { content: ""; position: absolute; width: 15px; height: 12px; left: 1px; top: -6px; background: #ecc49b; border: 2px solid #34303a; border-top: 4px solid var(--c); border-radius: 3px; }
+.office-person::after { content: ""; position: absolute; top: 0; left: 5px; width: 2px; height: 3px; background: #242631; box-shadow: 6px 0 #242631; }
+@keyframes hw-blink { 50% { opacity: .4; } }
+
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

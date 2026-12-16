@@ -1,9 +1,10 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma, Task } from '@prisma/client';
-import { canTransition, Column, GateContext, PlanStatus, ReviewState, requiresMr, TaskType, WORKFLOWS } from '@hw/shared';
+import { canTransition, Column, GateContext, PlanStatus, ReviewState, requiresMr, TaskType, WORKFLOWS } from '@takt/shared';
 import { PrismaService, Tx } from '../prisma.service';
 import { EventsService } from '../events/events.service';
 import { AuditService } from '../audit/audit.service';
+import { forgeOf } from '../gitlab/forge';
 
 export interface ProjectSettings {
   autoStart: boolean;
@@ -34,7 +35,7 @@ export function projectSettings(raw: unknown): ProjectSettings {
 }
 
 export interface Actor {
-  type: 'user' | 'system' | 'hermes' | 'agent' | 'webhook';
+  type: 'user' | 'system' | 'orchestrator' | 'hermes' | 'agent' | 'webhook';
   id?: string | null;
 }
 
@@ -99,7 +100,9 @@ export class WorkflowService {
     const gitFacts = (report?.gitFacts ?? {}) as { changedFiles?: number };
     const workspaceIsGit = repos.some((r) => r.repository.kind !== 'local_dir');
     const isParent = children.length > 0;
-    const needsMr = isParent
+    // without a GitLab/GitHub connection there is nothing to open: the reviewed branch stays on the server
+    const forgeReady = !!repos[0] && forgeOf(repos[0].repository).kind !== 'none';
+    const needsMr = isParent || !forgeReady
       ? false
       : report
         ? requiresMr(task.type as TaskType, { repoChanged: (gitFacts.changedFiles ?? 0) > 0, workspaceIsGit })

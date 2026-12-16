@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { ROLES } from '@hw/shared';
+import { ROLES } from '@takt/shared';
 import { put } from '@/lib/api';
 import { Badge, Button, ErrorBox, Select, useAction } from './ui';
 import { roleLabel } from './status';
@@ -41,8 +41,9 @@ function RoleRow({ role, entries, inherited, agents, save, editable }: { role: s
           </span>
         )}
       </div>
-      {list.length === 0 && inherited && <p className="text-xs text-muted">Mengikuti routing global: {inherited.map(label).join(' → ') || 'kosong'}</p>}
-      {list.length === 0 && !inherited && <p className="text-xs text-warn">Belum ada agent untuk role ini.</p>}
+      {list.length === 0 && inherited && <p className="text-xs text-muted">Mengikuti routing global: {inherited.map(label).join(' → ') || (role === 'orchestrator' ? 'heuristik bawaan Takt' : 'kosong')}</p>}
+      {list.length === 0 && !inherited && role === 'orchestrator' && <p className="text-xs text-muted">Memakai triage heuristik bawaan Takt (deterministik, tanpa LLM). Tambahkan agent jika ingin triage memakai AI.</p>}
+      {list.length === 0 && !inherited && role !== 'orchestrator' && <p className="text-xs text-warn">Belum ada agent untuk role ini.</p>}
       <ol className="flex flex-wrap items-center gap-1.5">
         {list.map((e, i) => {
           const a = agents.find((x) => x.id === e.agentId);

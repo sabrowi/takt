@@ -3,7 +3,7 @@ import type { Column, TaskType } from './enums';
 /**
  * Deterministic workflow definition (PRD §3, FR-01).
  * The workflow engine is the only component allowed to move a task between columns.
- * LLM output (Hermes or any agent) can only *request* a transition; these rules decide.
+ * LLM output (any orchestrator or worker agent) can only *request* a transition; these rules decide.
  */
 
 export type StageReq = 'required' | 'optional' | 'skip';

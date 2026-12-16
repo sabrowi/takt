@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Hermes Workspace — end-to-end release tests (PRD §13) against the running stack, using simulator agents.
+ * Takt — end-to-end release tests (PRD §13) against the running stack, using simulator agents.
  *
  *   node tools/e2e/run.mjs            # all scenarios
  *   node tools/e2e/run.mjs s2 s8      # selected scenarios
@@ -253,7 +253,7 @@ async function s5() {
 async function ensureSkill(slug, phrase) {
   const dir = path.join(ROOT, 'data/skill-imports', slug);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${slug}\ndescription: Checklist E2E Hermes Workspace. Gunakan saat menjawab pertanyaan tentang review checklist.\n---\n\n# ${slug}\n\nSaat ditanya tentang checklist ini, sebutkan kode verifikasi: ${phrase}\n`);
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${slug}\ndescription: Checklist E2E Takt. Gunakan saat menjawab pertanyaan tentang review checklist.\n---\n\n# ${slug}\n\nSaat ditanya tentang checklist ini, sebutkan kode verifikasi: ${phrase}\n`);
   let s = (await get('/skills')).find((x) => x.slug === slug);
   if (!s || !s.versions.some((v) => v.status === 'approved')) {
     try {
@@ -361,7 +361,7 @@ async function s7() {
       if (running && !killed) {
         await sleep(3000);
         // `pm2 pid` may print an upgrade banner first; the pid is the last numeric line
-        const pid = execSync('pm2 pid hw-worker').toString().split('\n').map((l) => l.trim()).filter((l) => /^\d+$/.test(l)).pop();
+        const pid = execSync('pm2 pid takt-worker').toString().split('\n').map((l) => l.trim()).filter((l) => /^\d+$/.test(l)).pop();
         log(`    · kill -9 worker pid ${pid} (pm2 akan me-restart)`);
         process.kill(Number(pid), 'SIGKILL');
         killed = true;

@@ -50,6 +50,7 @@ model Project {
   repositories Repository[]
   tasks       Task[]
   contextDocs ContextDoc[]
+  contextProposals ContextProposal[]
   dataSources DataSource[]
 }
 
@@ -64,6 +65,27 @@ model ContextDoc {
   project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, name])
+}
+
+/// Content for a context document proposed by an agent (context refresh task); a human accepts or rejects it.
+model ContextProposal {
+  id          String    @id @default(uuid())
+  projectId   String
+  taskId      String
+  runId       String?
+  name        String // PROJECT.md, ARCHITECTURE.md, ...
+  content     String
+  note        String    @default("")
+  sources     String[]  @default([])
+  baseVersion Int? // ContextDoc.version the proposal was written against
+  status      String    @default("pending") // pending | accepted | rejected | superseded
+  decidedById String?
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task        Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
 }
 
 model Repository {
@@ -85,6 +107,7 @@ model Repository {
   mrTemplate      String?
   resourceLimits  Json     @default("{}") // { cpuPercent, memoryMb, timeoutMin }
   gitlab          Json     @default("{}") // { baseUrl, projectPath }
+  github          Json     @default("{}") // { apiUrl, owner, repo }
   overrides       Json     @default("{}")
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -139,6 +162,7 @@ model Task {
   requiredSkillIds        String[]  @default([])
   requiredMcpIds          String[]  @default([])
   phase                   String?
+  purpose                 String? // context_refresh: a task that proposes project context documents
   progressDone            Int?
   progressTotal           Int?
   latestFencingToken      BigInt    @default(0)
@@ -153,6 +177,7 @@ model Task {
   parent                  Task?     @relation("TaskChildren", fields: [parentId], references: [id])
   children                Task[]    @relation("TaskChildren")
   repositories            TaskRepository[]
+  contextProposals        ContextProposal[]
   dependsOn               TaskDependency[] @relation("dependent")
   dependents              TaskDependency[] @relation("dependency")
 

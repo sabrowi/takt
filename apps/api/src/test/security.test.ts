@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { validateWorkerPath, resolveInside, isProtected, PathPolicyError } from '../common/paths';
+import { validateWorkerPath, resolveInside, isProtected, PathPolicyError, deniedReason, protectedZones } from '../common/paths';
 import { redact, registerSecret, scanForSecrets, redactDeep } from '../common/redact';
 import { encryptSecret, decryptSecret, stableHash } from '../common/crypto';
 import { DataSourcesService } from '../datasources/datasources.service';
@@ -36,6 +36,40 @@ test('validateWorkerPath: rejects relative, traversal, outside roots and symlink
   assert.equal(code(() => validateWorkerPath(path.join(root, 'escape/child-not-yet-created'), { roots: [root] })), 'path_outside_allowed_roots');
   assert.equal(code(() => validateWorkerPath(path.join(root, 'proj\0x'), { roots: [root] })), 'path_invalid');
   assert.equal(code(() => validateWorkerPath(path.join(root, 'missing'), { roots: [root], mustExist: true })), 'path_missing');
+});
+
+test('folder policy: secrets, hidden folders, roots, homes and the app itself are not workspaces', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'hw-deny-'));
+  const r = fs.realpathSync(base);
+  for (const d of ['proj/src', '.ssh', 'bwdata-stack/x', 'alice/.ssh', 'alice/app', 'proj/.github', 'proj/.claude/skills', 'bob/app']) fs.mkdirSync(path.join(r, d), { recursive: true });
+  fs.writeFileSync(path.join(r, 'bob/.bashrc'), '');
+  const code = (p: string, purpose?: 'browse' | 'workspace') => {
+    try {
+      validateWorkerPath(p, { roots: [r], mustExist: true, purpose });
+      return 'ok';
+    } catch (e) {
+      return (e as PathPolicyError).code;
+    }
+  };
+  assert.equal(code(path.join(r, 'proj')), 'ok');
+  assert.equal(code(path.join(r, 'alice/app')), 'ok');
+  assert.equal(code(r), 'path_denied'); // the root itself
+  assert.equal(code(r, 'browse'), 'ok'); // but it can be listed
+  assert.equal(code(path.join(r, '.ssh')), 'path_denied');
+  assert.equal(code(path.join(r, '.ssh'), 'browse'), 'path_denied');
+  assert.equal(code(path.join(r, 'bwdata-stack/x'), 'browse'), 'path_denied');
+  assert.equal(code(path.join(r, 'proj/.github')), 'path_denied');
+  assert.match(deniedReason(path.join(r, 'alice'), [r]) ?? '', /folder home/); // holds .ssh
+  assert.match(deniedReason(path.join(r, 'bob'), [r]) ?? '', /folder home/); // holds .bashrc
+  assert.equal(deniedReason(path.join(r, 'proj'), [r]), null); // a project's own .claude/ settings are fine
+  assert.equal(deniedReason(path.join(r, 'alice'), [r], 'browse'), null);
+  // the app is off limits even under a broad root, except allowed roots inside it (data/repos)
+  const [appRoot, dataDir] = protectedZones();
+  const broad = path.dirname(appRoot);
+  assert.match(deniedReason(appRoot, [broad], 'browse') ?? '', /aplikasi/);
+  assert.match(deniedReason(path.join(dataDir, 'repos', 'x'), [broad], 'browse') ?? '', /aplikasi/);
+  assert.equal(deniedReason(path.join(dataDir, 'repos', 'x'), [broad, path.join(dataDir, 'repos')]), null);
+  fs.rmSync(base, { recursive: true, force: true });
 });
 
 test('resolveInside: blocks ../ and symlinks that leave the base dir', () => {
@@ -98,6 +132,10 @@ test('SQL guard: only single read-only SELECT/WITH statements pass', () => {
   assert.equal(v('SELECT 1;'), 'SELECT 1');
   assert.ok(v('WITH t AS (SELECT 1 AS n) SELECT n FROM t'));
   assert.ok(v('-- comment\nSELECT city, count(*) FROM orders GROUP BY city'));
+  // ordinary column and function names that only look like statements
+  assert.ok(v("SELECT id, comment, replace(city, 'a', 'o') AS c, \"lock\", \"set\" FROM orders"));
+  assert.ok(v('SELECT handler, security, call_count, load FROM agents'));
+  assert.ok(v('EXPLAIN SELECT * FROM orders'));
   for (const bad of [
     'DELETE FROM orders',
     'SELECT 1; DROP TABLE orders',
@@ -109,6 +147,14 @@ test('SQL guard: only single read-only SELECT/WITH statements pass', () => {
     "SELECT pg_read_file('/etc/passwd')",
     'COPY orders TO PROGRAM \'curl evil\'',
     '/* SELECT */ TRUNCATE orders',
+    'SELECT * FROM orders FOR UPDATE',
+    'SELECT pg_terminate_backend(pid) FROM pg_stat_activity',
+    "SELECT set_config('transaction_read_only', 'off', false)",
+    "SELECT lo_export(1, '/tmp/x')",
+    'SELECT SLEEP (5)',
+    "SELECT load_file('/etc/passwd')",
+    "SELECT 1 INTO OUTFILE '/tmp/x'",
+    'EXPLAIN ANALYZE DELETE FROM orders',
     '',
   ]) {
     assert.throws(() => v(bad), Error, `should reject: ${bad}`);

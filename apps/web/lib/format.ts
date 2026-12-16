@@ -112,11 +112,14 @@ export function describeEvent(e: HwEvent): string {
     case 'review.rejected':
       return 'Review REJECTED';
     case 'mr.created':
-      return `MR ${p.reused ? 'direkonsiliasi' : 'dibuat'}: !${p.iid}`;
+      return p.forge === 'github' ? `PR ${p.reused ? 'direkonsiliasi' : 'dibuat'}: #${p.iid}` : `MR ${p.reused ? 'direkonsiliasi' : 'dibuat'}: !${p.iid}`;
     case 'mr.updated':
-      return `MR !${p.iid}: ${p.status ?? p.ciStatus}`;
+      return p.forge === 'github' ? `PR #${p.iid}: ${p.status ?? p.ciStatus}` : `MR !${p.iid}: ${p.status ?? p.ciStatus}`;
     case 'mr.failed':
-      return `MR gagal: ${short(p.error, 100)}`;
+    case 'mr.creation_failed':
+      return `MR/PR gagal: ${short(p.error, 100)}`;
+    case 'branch.ready':
+      return `Branch ${p.branch} siap di-merge manual (${p.reason})`;
     case 'quota.observed':
       return 'Observasi quota';
     case 'quota.status_changed':

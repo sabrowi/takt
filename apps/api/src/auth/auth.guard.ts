@@ -3,12 +3,13 @@ import { Reflector } from '@nestjs/core';
 import { AuthService } from './auth.service';
 import { IS_PUBLIC, SESSION_OK } from './decorators';
 
-export const SESSION_COOKIE = 'hw_session';
+export const SESSION_COOKIE = 'takt_session';
+export const LEGACY_SESSION_COOKIE = 'hw_session';
 
 export function extractToken(req: { headers: Record<string, string | string[] | undefined>; cookies?: Record<string, string> }): string | null {
   const h = req.headers['authorization'];
   if (typeof h === 'string' && h.startsWith('Bearer ')) return h.slice(7);
-  return req.cookies?.[SESSION_COOKIE] ?? null;
+  return req.cookies?.[SESSION_COOKIE] ?? req.cookies?.[LEGACY_SESSION_COOKIE] ?? null;
 }
 
 @Injectable()

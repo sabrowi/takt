@@ -8,16 +8,17 @@ import { NotificationsService } from '../workflow/notifications.service';
 import { CredentialsService } from '../credentials/credentials.service';
 import { WorkspaceService } from '../runner/workspace.service';
 import { GitLabClient, GitLabError } from './gitlab.client';
+import { GitHubClient } from './github.client';
+import { forgeOf, repoGitEnv } from './forge';
 import { git, headSha } from '../common/git';
-import { credentialEnvForGit } from '../credentials/git-credentials';
-import { config } from '../config';
 
 export class FencedError extends Error {}
 
 /**
- * GitLab flow (PRD §8): after review approval → push branch → reconcile/create MR idempotently by
- * repo + source branch + task. Done only once the MR is recorded. API failure keeps the task in Review
- * with `mr_creation_failed`; retries are safe because we always reconcile before creating.
+ * MR/PR flow (PRD §8): after review approval → push branch → reconcile/create the GitLab MR or GitHub PR
+ * idempotently by repo + source branch + task. Done only once it is recorded. API failure keeps the task in
+ * Review with `mr_creation_failed`; retries are safe because we always reconcile before creating.
+ * Repositories without a connection never get here: the workflow finishes them with the branch kept locally.
  */
 @Injectable()
 export class MrService {
@@ -60,31 +61,48 @@ export class MrService {
       throw new Error(`Target branch ${repo.targetBranch} berubah dan konflik dengan perubahan task; perlu revisi.`);
     }
 
-    const gl = repo.gitlab as { baseUrl?: string; projectPath?: string };
-    const token = repo.credentialRefId ? await this.creds.reveal(repo.credentialRefId) : null;
-    const env = token ? credentialEnvForGit(token, config.dirs.sessions) : {};
+    const forge = forgeOf(repo);
+    if (forge.kind === 'none') throw new GitLabError(`MR/PR belum dikonfigurasi: ${forge.reason}.`, 0, false);
+    const token = await this.creds.reveal(repo.credentialRefId!);
+    const env = await repoGitEnv(this.creds, repo);
 
     await assertFenced();
     await git(wt.path, ['push', '--force-with-lease', 'origin', `${rev.branch}:${rev.branch}`], { env, timeoutMs: 180_000 });
     await this.audit.log({ actorType: 'system', action: 'git.push', targetType: 'repository', targetId: repo.id, projectId: task.projectId, details: { branch: rev.branch, sha: rev.headSha } });
 
-    if (!gl.baseUrl || !gl.projectPath || !token) throw new GitLabError('GitLab belum dikonfigurasi untuk repository ini (baseUrl, projectPath, token).', 0, false);
-    const client = new GitLabClient(gl.baseUrl, token);
-    await assertFenced();
-    let mr = (await client.findOpenMrs(gl.projectPath, rev.branch))[0];
-    let reused = !!mr;
-    if (!mr) {
+    const title = `TASK-${task.number}: ${task.title}`;
+    const description = async () => {
       const report = await this.prisma.completionReport.findUnique({ where: { revisionId: rev.id } });
       const tests = await this.prisma.testResult.findMany({ where: { revisionId: rev.id } });
-      mr = await client.createMr(gl.projectPath, {
-        source_branch: rev.branch,
-        target_branch: repo.targetBranch,
-        title: `TASK-${task.number}: ${task.title}`,
-        description: this.describe(task, rev, report, tests, review, repo.mrTemplate),
-        remove_source_branch: false,
-        labels: 'hermes-workspace',
-      });
-      reused = false;
+      return this.describe(task, rev, report, tests, review, repo.mrTemplate);
+    };
+    let mr: { iid: number; web_url: string };
+    let reused: boolean;
+    await assertFenced();
+    if (forge.kind === 'github') {
+      const gh = new GitHubClient(forge.apiUrl, token);
+      let pr = (await gh.findOpenPrs(forge.owner, forge.repo, rev.branch))[0];
+      reused = !!pr;
+      if (!pr) {
+        pr = await gh.createPr(forge.owner, forge.repo, { title, head: rev.branch, base: repo.targetBranch, body: await description(), maintainer_can_modify: true });
+        // a label is a convenience: a token without issues:write still gets its PR
+        await gh.addLabels(forge.owner, forge.repo, pr.number, ['takt']).catch((e) => this.log.warn(`label PR #${pr!.number}: ${(e as Error).message}`));
+      }
+      mr = { iid: pr.number, web_url: pr.html_url };
+    } else {
+      const client = new GitLabClient(forge.baseUrl, token);
+      const found = (await client.findOpenMrs(forge.projectPath, rev.branch))[0];
+      reused = !!found;
+      mr =
+        found ??
+        (await client.createMr(forge.projectPath, {
+          source_branch: rev.branch,
+          target_branch: repo.targetBranch,
+          title,
+          description: await description(),
+          remove_source_branch: false,
+          labels: 'takt',
+        }));
     }
     await this.prisma.mergeRequest.upsert({
       where: { idempotencyKey: key },
@@ -92,9 +110,9 @@ export class MrService {
       create: { idempotencyKey: key, taskId: task.id, repositoryId: repo.id, revisionId: rev.id, sourceBranch: rev.branch, targetBranch: repo.targetBranch, iid: mr.iid, url: mr.web_url, headSha: rev.headSha, status: 'open' },
     });
     await this.workflow.patch(task.id, { substatus: null, phase: null, execState: 'idle' });
-    await this.events.emit({ type: 'mr.created', projectId: task.projectId, taskId: task.id, payload: { url: mr.web_url, iid: mr.iid, reused, branch: rev.branch } });
+    await this.events.emit({ type: 'mr.created', projectId: task.projectId, taskId: task.id, payload: { url: mr.web_url, iid: mr.iid, reused, branch: rev.branch, forge: forge.kind } });
     await this.audit.log({ actorType: 'system', action: reused ? 'mr.reconciled' : 'mr.create', targetType: 'merge_request', targetId: String(mr.iid), projectId: task.projectId, details: { url: mr.web_url, branch: rev.branch } });
-    await this.notifications.notifyProject(undefined, task.projectId, { kind: 'mr', taskId: task.id, title: `MR siap: TASK-${task.number}`, body: mr.web_url, dedupeKey: `mr:${key}:${rev.number}` });
+    await this.notifications.notifyProject(undefined, task.projectId, { kind: 'mr', taskId: task.id, title: `${forge.kind === 'github' ? 'PR' : 'MR'} siap: TASK-${task.number}`, body: mr.web_url, dedupeKey: `mr:${key}:${rev.number}` });
     return { url: mr.web_url, iid: mr.iid, reused };
   }
 
@@ -125,7 +143,7 @@ export class MrService {
       ...((n.knownLimitations ?? []).length ? n.knownLimitations!.map((l) => `- ${l}`) : ['-']),
       '',
       `---`,
-      `Hermes Workspace TASK-${task.number} · revision ${rev.number} · base ${rev.baseSha?.slice(0, 10)} → head ${rev.headSha?.slice(0, 10)}`,
+      `Takt TASK-${task.number} · revision ${rev.number} · base ${rev.baseSha?.slice(0, 10)} → head ${rev.headSha?.slice(0, 10)}`,
       `Merge ke protected branch tetap membutuhkan approval manusia.`,
     ].join('\n');
     return template ? `${template}\n\n${body}` : body;

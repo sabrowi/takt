@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { QuotaBucket, QuotaPool } from '@prisma/client';
-import type { QuotaStatus } from '@hw/shared';
+import type { QuotaStatus } from '@takt/shared';
 import { PrismaService } from '../prisma.service';
 import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../workflow/notifications.service';
@@ -11,11 +11,15 @@ export interface PoolPolicy {
   stopPct: number;
   unknownPolicy: 'strict' | 'lenient';
   staleAfterMin: number;
+  /** Claude only: allow a minimal `claude -p` call (costs a little quota) to refresh usage when no run reports it. */
   probeAllowed: boolean;
+  probeIntervalMin: number;
   paidOverage: boolean;
   dailyBudgetUsd: number | null;
   monthlyBudgetUsd: number | null;
-  collector: 'claude_stream' | 'codex_app_server' | 'none';
+  collector: 'claude_stream' | 'codex_app_server' | 'agy_usage' | 'none';
+  /** agy_usage only: which `agy usage` model group this pool tracks (gemini | claude_gpt). */
+  agyGroup: string | null;
 }
 
 export const DEFAULT_POLICY: PoolPolicy = {
@@ -24,10 +28,12 @@ export const DEFAULT_POLICY: PoolPolicy = {
   unknownPolicy: 'strict',
   staleAfterMin: 30,
   probeAllowed: false,
+  probeIntervalMin: 60,
   paidOverage: false,
   dailyBudgetUsd: null,
   monthlyBudgetUsd: null,
   collector: 'none',
+  agyGroup: null,
 };
 
 export const policyOf = (p: { policy: unknown }): PoolPolicy => ({ ...DEFAULT_POLICY, ...((p.policy as Partial<PoolPolicy>) ?? {}) });
@@ -132,7 +138,7 @@ export class QuotaService {
     }
   }
 
-  async observe(poolId: string | null, obs: QuotaObservation[], ctx: { agentId?: string; runId?: string; taskId?: string; projectId?: string | null } = {}) {
+  async observe(poolId: string | null, obs: QuotaObservation[], ctx: { agentId?: string; runId?: string; taskId?: string; projectId?: string | null; via?: 'run' | 'probe' } = {}) {
     if (!poolId || !obs.length) return;
     const now = new Date();
     for (const o of obs) {
@@ -142,7 +148,7 @@ export class QuotaService {
         create: { poolId, key: o.key, label: o.label, usedPct: o.usedPct, resetAt: o.resetAt, windowMins: o.windowMins ?? null, source: o.source, confidence: o.confidence, observedAt: now, rawClassification: o.status === 'rejected' ? 'rejected' : (o.raw ?? null) },
       });
     }
-    await this.events.emit({ type: 'quota.observed', projectId: null, taskId: null, runId: ctx.runId, payload: { poolId, agentId: ctx.agentId, observations: obs.map((o) => ({ key: o.key, usedPct: o.usedPct, resetAt: o.resetAt, source: o.source })) } });
+    await this.events.emit({ type: 'quota.observed', projectId: null, taskId: null, runId: ctx.runId, payload: { poolId, agentId: ctx.agentId, via: ctx.via ?? 'run', observations: obs.map((o) => ({ key: o.key, usedPct: o.usedPct, resetAt: o.resetAt, source: o.source })) } });
     await this.refreshStatus(poolId);
   }
 

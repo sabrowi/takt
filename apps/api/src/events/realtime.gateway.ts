@@ -7,7 +7,7 @@ import { AccessService } from '../auth/access.service';
 import { PrismaService } from '../prisma.service';
 import { EventsService, toEnvelope } from './events.service';
 import { PgListener } from './pg-listener';
-import { SESSION_COOKIE } from '../auth/auth.guard';
+import { LEGACY_SESSION_COOKIE, SESSION_COOKIE } from '../auth/auth.guard';
 import { MissionService } from '../workers/mission.service';
 import type { AuthUser } from '../auth/auth.types';
 
@@ -63,7 +63,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnModuleInit {
   private async authenticate(client: Socket) {
     try {
       const cookies = parseCookies(client.handshake.headers.cookie);
-      const token = (client.handshake.auth?.token as string | undefined) ?? cookies[SESSION_COOKIE];
+      const token = (client.handshake.auth?.token as string | undefined) ?? cookies[SESSION_COOKIE] ?? cookies[LEGACY_SESSION_COOKIE];
       if (!token) throw new Error('no token');
       const principal = await this.auth.verify(token);
       if (principal.kind !== 'user') throw new Error('users only');

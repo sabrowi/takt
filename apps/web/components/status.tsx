@@ -1,6 +1,7 @@
 'use client';
-import { COLUMN_LABELS, QUOTA_STATUS_LABELS, ROLE_LABELS } from '@hw/shared';
+import { COLUMN_LABELS, QUOTA_STATUS_LABELS, ROLE_LABELS } from '@takt/shared';
 import { Badge, Tone } from './ui';
+import { STAGE_COLOR, TYPE_COLOR } from '@/lib/palette';
 
 const EXEC_TONE: Record<string, Tone> = { idle: 'neutral', queued: 'info', leased: 'info', running: 'accent', paused: 'warn', waiting_quota: 'warn', retrying: 'warn', failed: 'bad', canceled: 'neutral' };
 const EXEC_LABEL: Record<string, string> = { idle: 'idle', queued: 'antri', leased: 'leased', running: 'berjalan', paused: 'dijeda', waiting_quota: 'menunggu quota', retrying: 'retry', failed: 'gagal', canceled: 'dibatalkan' };
@@ -10,7 +11,7 @@ export function ExecBadge({ state }: { state: string }) {
   return <Badge tone={EXEC_TONE[state] ?? 'neutral'}>{EXEC_LABEL[state] ?? state}</Badge>;
 }
 
-const SUB_LABEL: Record<string, string> = {
+export const SUB_LABEL: Record<string, string> = {
   revision_required: 'perlu revisi',
   waiting_dependencies: 'menunggu dependency',
   waiting_quota: 'menunggu quota',
@@ -31,18 +32,17 @@ export function SubBadge({ sub }: { sub?: string | null }) {
 }
 
 export function ColumnBadge({ column }: { column: string }) {
-  const tone: Tone = column === 'DONE' ? 'ok' : column === 'NEED_RESPONSE' ? 'warn' : column === 'IN_PROGRESS' || column === 'REVIEW' ? 'info' : 'neutral';
-  return <Badge tone={tone}>{(COLUMN_LABELS as Record<string, string>)[column] ?? column}</Badge>;
+  return <Badge color={STAGE_COLOR[column]}>{(COLUMN_LABELS as Record<string, string>)[column] ?? column}</Badge>;
 }
 
 export function PriorityBadge({ priority }: { priority: string }) {
   if (priority === 'normal') return null;
-  return <Badge tone={priority === 'urgent' ? 'bad' : priority === 'high' ? 'warn' : 'neutral'}>{priority}</Badge>;
+  return <Badge tone={priority === 'urgent' || priority === 'high' ? 'bad' : 'neutral'}>{priority === 'urgent' ? 'urgent' : priority === 'high' ? 'prioritas tinggi' : priority}</Badge>;
 }
 
 const TYPE_LABEL: Record<string, string> = { FEATURE: 'Feature', BUG_FIX: 'Bug fix', HOTFIX: 'Hotfix', QUESTION: 'Question', DATA_REQUEST: 'Data', INVESTIGATION: 'Investigasi', REFACTOR: 'Refactor', DOCUMENTATION: 'Docs', MAINTENANCE: 'Maintenance', CODE_REVIEW: 'Code review' };
 export function TypeBadge({ type }: { type: string }) {
-  return <span className="text-[11px] font-medium text-muted">{TYPE_LABEL[type] ?? type}</span>;
+  return <Badge color={TYPE_COLOR[type]}>{TYPE_LABEL[type] ?? type}</Badge>;
 }
 export const typeLabel = (t: string) => TYPE_LABEL[t] ?? t;
 
@@ -66,6 +66,9 @@ export function RunBadge({ status }: { status: string }) {
   const tone: Tone = status === 'succeeded' ? 'ok' : ['failed', 'lost'].includes(status) ? 'bad' : ['running', 'leased'].includes(status) ? 'accent' : ['suspended', 'stopped', 'stop_requested', 'pause_requested'].includes(status) ? 'warn' : 'neutral';
   return <Badge tone={tone}>{status}</Badge>;
 }
+
+/** Quota states the scheduler refuses to assign into (QuotaService.eligibility). */
+export const QUOTA_BLOCKED = ['exhausted', 'rate_limited', 'budget_exceeded', 'auth_required'];
 
 export const roleLabel = (r: string) => (ROLE_LABELS as Record<string, string>)[r] ?? r;
 

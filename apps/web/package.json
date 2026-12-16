@@ -1,5 +1,5 @@
 {
-  "name": "@hw/web",
+  "name": "@takt/web",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -11,12 +11,10 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
-    "@hw/shared": "workspace:*",
-    "@xyflow/react": "^13.0.3",
+    "@takt/shared": "workspace:*",
     "clsx": "^2.1.1",
     "lucide-react": "^1.89.0",
     "next": "^16.5.1",
-    "phaser": "^4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "socket.io-client": "^4.8.4",

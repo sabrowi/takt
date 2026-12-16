@@ -131,3 +131,6 @@ export type DesignMode = (typeof DESIGN_MODES)[number];
 
 export const WORKSPACE_KINDS = ['remote_git', 'local_git', 'local_dir'] as const;
 export type WorkspaceKind = (typeof WORKSPACE_KINDS)[number];
+
+/** Each project context document is cut at this many characters when it goes into an agent prompt. */
+export const CONTEXT_DOC_LIMIT = 6000;

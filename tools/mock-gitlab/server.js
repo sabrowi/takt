@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Mock GitLab (subset of REST v4 merge requests + webhooks) for local E2E of Hermes Workspace.
+ * Mock GitLab (subset of REST v4 merge requests + webhooks) for local E2E of Takt.
  * NOT GitLab: it exists because a real GitLab CE instance is too heavy for this host.
  * Fault injection: POST /mock/fail-next {count,status}, POST /mock/timeout-after-create,
  * POST /mock/pipeline {iid,status}, POST /mock/merge {iid}.

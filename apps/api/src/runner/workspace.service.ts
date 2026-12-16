@@ -5,7 +5,7 @@ import { Repository, Task, Revision } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { config } from '../config';
 import { git, gitOut, headSha, isGitRepo, slugify, ensureDir } from '../common/git';
-import { credentialEnvForGit } from '../credentials/git-credentials';
+import { repoGitEnv } from '../gitlab/forge';
 import { CredentialsService } from '../credentials/credentials.service';
 
 export interface PreparedWorkspace {
@@ -28,7 +28,7 @@ export class WorkspaceService {
   constructor(private prisma: PrismaService, private credentials: CredentialsService) {}
 
   private async gitEnv(repo: Repository) {
-    return repo.credentialRefId ? credentialEnvForGit(await this.credentials.reveal(repo.credentialRefId), config.dirs.sessions) : {};
+    return repoGitEnv(this.credentials, repo);
   }
 
   /** Ensure a source repository exists on this worker (clone remote repos into the data dir). */

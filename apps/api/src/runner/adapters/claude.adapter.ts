@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
 import { randomUUID } from 'crypto';
-import type { AdapterCapabilities } from '@hw/shared';
+import type { AdapterCapabilities } from '@takt/shared';
 import { run, scrubbedEnv, killTree, withLimits } from '../../common/exec';
 import { redact } from '../../common/redact';
 import {
@@ -14,9 +14,29 @@ import {
   classifyError,
   MaterializedMcp,
   MaterializedSkill,
+  ModelListing,
   QuotaObservation,
   RunningSession,
 } from './types';
+import { CLAUDE_CATALOG } from './model-lists';
+
+/** Quota windows from a stream-json `rate_limit_event` (`rate_limit_info` object). */
+export function claudeRateLimitObservations(info: any): QuotaObservation[] {
+  const windows = info?.unifiedWindows ?? {};
+  const obs: QuotaObservation[] = Object.entries(windows).map(([k, w]: [string, any]) => ({
+    key: k,
+    label: k === 'five_hour' ? '5-hour window' : k === 'seven_day' ? 'Weekly window' : k,
+    usedPct: typeof w.utilization === 'number' ? Math.round(w.utilization * 1000) / 10 : null,
+    resetAt: w.resetsAt ? new Date(w.resetsAt * 1000) : null,
+    status: w.status,
+    source: 'direct',
+    confidence: 'high',
+  }));
+  if (!obs.length && info?.rateLimitType) {
+    obs.push({ key: info.rateLimitType, label: info.rateLimitType, usedPct: null, resetAt: info.resetsAt ? new Date(info.resetsAt * 1000) : null, status: info.status, source: 'direct', confidence: 'medium' });
+  }
+  return obs;
+}
 
 const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'NotebookRead']);
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -29,6 +49,11 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 export class ClaudeCodeAdapter implements AgentAdapter {
   readonly runtime = 'claude_code';
   constructor(private bin = process.env.HW_CLAUDE_BIN ?? 'claude') {}
+
+  /** Claude Code cannot list models: offer the built-in catalog; each pick is still verified with a real call. */
+  async listModels(): Promise<ModelListing> {
+    return { models: CLAUDE_CATALOG, source: 'catalog', from: 'katalog bawaan Takt (Claude Code tidak punya perintah daftar model)' };
+  }
 
   async getStatus() {
     const r = await run(this.bin, ['--version'], { timeoutMs: 15_000, env: scrubbedEnv() });
@@ -51,7 +76,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
       mcpTransports: ['stdio', 'http'],
       quotaVisibility: 'direct',
       structuredOutput: true,
-      roles: ['planner', 'designer', 'developer', 'reviewer', 'researcher', 'data_analyst'],
+      roles: ['orchestrator', 'planner', 'designer', 'developer', 'reviewer', 'researcher', 'data_analyst'],
       notes: [
         'stream-json events: tool_use (Read/Edit/Bash/…), rate_limit_event (five_hour/seven_day utilization).',
         'Skills dimaterialisasi sebagai plugin sesi (--plugin-dir).',
@@ -68,12 +93,12 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     if (!skills.length) return { mode: 'none' as const, promptAddendum: '' };
     const plug = path.join(sessionDir, 'claude-plugin');
     fs.mkdirSync(path.join(plug, '.claude-plugin'), { recursive: true });
-    fs.writeFileSync(path.join(plug, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'hw-session', version: '1.0.0', description: 'Hermes Workspace session skills (read-only snapshot)' }));
+    fs.writeFileSync(path.join(plug, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'takt-session', version: '1.0.0', description: 'Takt session skills (read-only snapshot)' }));
     for (const s of skills) {
       const dest = path.join(plug, 'skills', s.slug);
       fs.cpSync(s.dir, dest, { recursive: true });
     }
-    return { mode: 'native' as const, promptAddendum: `Skills tersedia (namespace hw-session): ${skills.map((s) => s.slug).join(', ')}.` };
+    return { mode: 'native' as const, promptAddendum: `Skills tersedia (namespace takt-session): ${skills.map((s) => s.slug).join(', ')}.` };
   }
 
   prepareMcp(sessionDir: string, servers: MaterializedMcp[]) {
@@ -186,19 +211,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
           break;
         case 'rate_limit_event': {
           const info = o.rate_limit_info ?? {};
-          const windows = info.unifiedWindows ?? {};
-          const obs: QuotaObservation[] = Object.entries(windows).map(([k, w]: [string, any]) => ({
-            key: k,
-            label: k === 'five_hour' ? '5-hour window' : k === 'seven_day' ? 'Weekly window' : k,
-            usedPct: typeof w.utilization === 'number' ? Math.round(w.utilization * 1000) / 10 : null,
-            resetAt: w.resetsAt ? new Date(w.resetsAt * 1000) : null,
-            status: w.status,
-            source: 'direct',
-            confidence: 'high',
-          }));
-          if (!obs.length && info.rateLimitType) {
-            obs.push({ key: info.rateLimitType, label: info.rateLimitType, usedPct: null, resetAt: info.resetsAt ? new Date(info.resetsAt * 1000) : null, status: info.status, source: 'direct', confidence: 'medium' });
-          }
+          const obs = claudeRateLimitObservations(info);
           result.quota.push(...obs);
           onEvent({ kind: 'quota', data: { observations: obs, status: info.status, overage: info.overageStatus } });
           if (info.status === 'rejected') {

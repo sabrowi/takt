@@ -1,15 +1,15 @@
 {
-  "name": "hermes-workspace",
+  "name": "takt",
   "private": true,
   "version": "0.1.0",
-  "description": "Hermes Workspace — Kanban-based AI engineering orchestration (self-hosted)",
+  "description": "Takt — Kanban-based AI engineering orchestration (self-hosted)",
   "scripts": {
-    "build": "pnpm -r --filter ./packages/* build && pnpm --filter @hw/api build && pnpm --filter @hw/web build",
-    "build:api": "pnpm --filter @hw/shared build && pnpm --filter @hw/api build",
-    "test": "pnpm --filter @hw/shared test && pnpm --filter @hw/api test",
+    "build": "pnpm -r --filter ./packages/* build && pnpm --filter @takt/api build && pnpm --filter @takt/web build",
+    "build:api": "pnpm --filter @takt/shared build && pnpm --filter @takt/api build",
+    "test": "pnpm --filter @takt/shared test && pnpm --filter @takt/api test",
     "db:up": "docker compose -f infra/docker-compose.yml up -d postgres",
-    "db:migrate": "pnpm --filter @hw/api prisma:migrate",
-    "db:seed": "pnpm --filter @hw/api seed"
+    "db:migrate": "pnpm --filter @takt/api prisma:migrate",
+    "db:seed": "pnpm --filter @takt/api seed"
   },
   "packageManager": "pnpm@11.5.2",
   "engines": { "node": ">=22" }

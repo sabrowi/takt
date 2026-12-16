@@ -4,7 +4,7 @@ import { PrismaService, Tx } from '../prisma.service';
 import { redactDeep } from '../common/redact';
 
 export interface AuditEntry {
-  actorType: 'user' | 'system' | 'hermes' | 'agent' | 'webhook';
+  actorType: 'user' | 'system' | 'orchestrator' | 'hermes' | 'agent' | 'webhook';
   actorId?: string | null;
   action: string;
   targetType?: string;

@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Agent, CompletionReport, Job, Lease, Prisma, Revision, Task, TaskRun, TestResult } from '@prisma/client';
+import { Agent, CompletionReport, Job, Lease, Prisma, Repository, Revision, Task, TaskRun, TestResult } from '@prisma/client';
 import * as fs from 'fs';
 import * as path from 'path';
-import { AgentRole, CompletionNarrative, PlanContent, ReviewOutput, WORKFLOWS, TaskType } from '@hw/shared';
+import { AgentRole, CompletionNarrative, PlanContent, ReviewOutput, WORKFLOWS, TaskType } from '@takt/shared';
 import { PrismaService } from '../prisma.service';
 import { EventsService } from '../events/events.service';
 import { AuditService } from '../audit/audit.service';
@@ -16,12 +16,14 @@ import { ManifestService } from '../registry/manifest.service';
 import { ArtifactsService } from '../artifacts/artifacts.service';
 import { DataSourcesService } from '../datasources/datasources.service';
 import { AuthService } from '../auth/auth.service';
-import { HermesService } from '../hermes/hermes.service';
+import { TriageService } from '../workflow/triage.service';
 import { MrService } from '../gitlab/mr.service';
 import { WorkspaceService, PreparedWorkspace } from './workspace.service';
 import { ReportService } from './report.service';
 import { AdapterResult, AdapterStartOptions, AgentEvent, MaterializedMcp, RunningSession } from './adapters/types';
-import { COMPLETION_SCHEMA, DESIGN_SCHEMA, PLAN_SCHEMA, REVIEW_SCHEMA, SYSTEM_BASE, answerPrompt, designPrompt, implementPrompt, planPrompt, reviewPrompt } from './prompts';
+import { COMPLETION_SCHEMA, DESIGN_SCHEMA, PLAN_SCHEMA, REVIEW_SCHEMA, SYSTEM_BASE, answerPrompt, contextRefreshPrompt, designPrompt, implementPrompt, planPrompt, reviewPrompt } from './prompts';
+import { CONTEXT_REFRESH, CONTEXT_SCHEMA, refreshNarrative } from '../projects/context-refresh';
+import { ContextRefreshService } from '../projects/context-refresh.service';
 import { stableHash } from '../common/crypto';
 import { redact } from '../common/redact';
 import { config } from '../config';
@@ -41,6 +43,8 @@ export interface LeaseContext {
 
 const DEFAULT_ALLOWED = ['git status', 'git diff', 'git log', 'git show', 'ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'find', 'pwd'];
 const DEV_ALLOWED = ['npm test', 'npm run', 'pnpm test', 'pnpm run', 'yarn test', 'node', 'npx tsc', 'pytest', 'python -m pytest', 'go test', 'cargo test', 'mkdir', 'touch', 'cp', 'mv'];
+
+const repoLine = (r: Repository) => `${r.name} (${r.kind}) · stack: ${r.stack.join(', ') || '-'} · target: ${r.targetBranch}`;
 
 export class SuspendedError extends Error {}
 
@@ -68,10 +72,11 @@ export class RunnerService {
     private artifacts: ArtifactsService,
     private data: DataSourcesService,
     private auth: AuthService,
-    private hermes: HermesService,
+    private triageSvc: TriageService,
     private mr: MrService,
     private workspaces: WorkspaceService,
     private reports: ReportService,
+    private contextRefresh: ContextRefreshService,
   ) {}
 
   activeRunIds() {
@@ -103,13 +108,16 @@ export class RunnerService {
     }
   }
 
-  // ───────────────────────────── triage (Hermes) ─────────────────────────────
+  // ───────────────────────────── triage (pluggable orchestrator) ─────────────────────────────
 
   private async triage(ctx: LeaseContext) {
     const task = await this.prisma.task.findUniqueOrThrow({ where: { id: ctx.job.taskId! }, include: { repositories: { include: { repository: true } } } });
     const explicit = ((task.triage as { explicit?: { type: boolean; priority: boolean } } | null)?.explicit ?? { type: false, priority: false }) as { type: boolean; priority: boolean };
-    await this.events.emit({ type: 'agent.started', projectId: task.projectId, taskId: task.id, workerId: ctx.workerId, payload: { role: 'orchestrator', agentId: 'hermes', phase: 'triage' } });
-    const res = await this.hermes.triage({ title: task.title, description: task.description, type: task.type, priority: task.priority, repositories: task.repositories.map((r) => r.repository.name) }, explicit);
+    await this.events.emit({ type: 'agent.started', projectId: task.projectId, taskId: task.id, workerId: ctx.workerId, payload: { role: 'orchestrator', agentId: 'takt', phase: 'triage' } });
+    const res = await this.triageSvc.triage(
+      { id: task.id, number: task.number, projectId: task.projectId, title: task.title, description: task.description, type: task.type, priority: task.priority, repositories: task.repositories.map((r) => r.repository.name) },
+      explicit,
+    );
     await ctx.assertFenced();
     await this.prisma.task.update({
       where: { id: task.id },
@@ -118,14 +126,34 @@ export class RunnerService {
         priority: res.priority,
         uiRelated: task.uiRelated || res.uiRelated,
         complexity: res.complexity,
-        triage: { ...res, explicit, hermesRaw: undefined } as unknown as Prisma.InputJsonValue,
+        triage: { ...res, explicit } as unknown as Prisma.InputJsonValue,
         version: { increment: 1 },
       },
     });
-    await this.events.emit({ type: 'task.updated', projectId: task.projectId, taskId: task.id, payload: { triage: { type: res.type, priority: res.priority, complexity: res.complexity, uiRelated: res.uiRelated, source: res.source, rationale: res.rationale } } });
-    await this.prisma.comment.create({ data: { taskId: task.id, authorKind: 'hermes', body: `Triage (${res.source}${res.hermesMs ? `, ${res.hermesMs} ms` : ''}): ${res.type} · ${res.priority} · ${res.complexity}${res.uiRelated ? ' · UI' : ''}. ${res.rationale}` } });
-    await this.audit.log({ actorType: 'hermes', action: 'task.triage', targetType: 'task', targetId: task.id, projectId: task.projectId, details: { type: res.type, priority: res.priority, complexity: res.complexity, source: res.source } });
-    await this.events.emit({ type: 'agent.completed', projectId: task.projectId, taskId: task.id, workerId: ctx.workerId, payload: { role: 'orchestrator', agentId: 'hermes', phase: 'triage' } });
+    const sourceLabel = res.agentId ? `${res.agentId}${res.modelId ? `/${res.modelId}` : ''}` : res.source;
+    await this.events.emit({
+      type: 'task.updated',
+      projectId: task.projectId,
+      taskId: task.id,
+      payload: { triage: { type: res.type, priority: res.priority, complexity: res.complexity, uiRelated: res.uiRelated, source: res.source, agentId: res.agentId ?? null, modelId: res.modelId ?? null, rationale: res.rationale } },
+    });
+    await this.prisma.comment.create({
+      data: {
+        taskId: task.id,
+        authorKind: 'orchestrator',
+        body: `Triage (${sourceLabel}${res.durationMs ? `, ${res.durationMs} ms` : ''}): ${res.type} · ${res.priority} · ${res.complexity}${res.uiRelated ? ' · UI' : ''}. ${res.rationale}`,
+      },
+    });
+    await this.audit.log({
+      actorType: 'orchestrator',
+      actorId: res.agentId ?? 'takt',
+      action: 'task.triage',
+      targetType: 'task',
+      targetId: task.id,
+      projectId: task.projectId,
+      details: { type: res.type, priority: res.priority, complexity: res.complexity, source: res.source, agentId: res.agentId ?? null, modelId: res.modelId ?? null },
+    });
+    await this.events.emit({ type: 'agent.completed', projectId: task.projectId, taskId: task.id, workerId: ctx.workerId, payload: { role: 'orchestrator', agentId: res.agentId ?? 'takt', model: res.modelId ?? null, source: res.source, phase: 'triage' } });
   }
 
   // ───────────────────────────── MR (outbox) ─────────────────────────────
@@ -135,7 +163,8 @@ export class RunnerService {
       const r = await this.mr.createForJob(ctx.job, ctx.assertFenced);
       this.log.log(`MR ${r.reused ? 'reconciled' : 'created'}: ${r.url}`);
     } catch (e) {
-      const final = ctx.job.attempts + 1 >= ctx.job.maxAttempts || /belum dikonfigurasi|konflik|review harus diulang/.test((e as Error).message);
+      // a 4xx from GitLab/GitHub (bad token, missing permission) will not fix itself by retrying
+      const final = ctx.job.attempts + 1 >= ctx.job.maxAttempts || (e as { retryable?: boolean }).retryable === false || /belum dikonfigurasi|konflik|review harus diulang/.test((e as Error).message);
       await this.mr.markFailed(ctx.job, (e as Error).message, final);
       if (/konflik|review harus diulang/.test((e as Error).message)) {
         await this.rejectRevision(await this.prisma.task.findUniqueOrThrow({ where: { id: ctx.job.taskId! } }), (e as Error).message, 'scope');
@@ -162,6 +191,8 @@ export class RunnerService {
     // 1) workspace
     let ws: PreparedWorkspace | null = null;
     let cwd: string;
+    // read-only checkouts of the task's other repositories, beside the working directory (plan / answer only)
+    const otherRepos: PreparedWorkspace[] = [];
     if (job.kind === 'design') {
       cwd = ensureDir(path.join(config.dirs.designWork, `TASK-${task.number}`, `d${(job.payload as { designVersion?: number }).designVersion ?? 1}`));
       const w = await this.prisma.workspace.upsert({ where: { path: cwd }, update: { status: 'active' }, create: { projectId: task.projectId, taskId: task.id, kind: 'artifact', path: cwd } });
@@ -192,20 +223,25 @@ export class RunnerService {
       ws = rws;
       cwd = rws.path;
       if (rws.workspaceId) await ctx.bindWorkspace(rws.workspaceId, 'read');
+      // a cross-repo plan (repoBreakdown) or answer must see the code of every repository, not only the first one
+      for (const other of repos.slice(1)) otherRepos.push(await this.workspaces.prepareDetached(task, other, null, job.kind));
     }
     await ctx.assertFenced();
 
     // 2) capabilities → immutable manifest → materialize
     const resolved = await this.manifests.resolve(task, role, agent, repos.map((r) => r.id));
     if (!resolved.ok) throw Object.assign(new Error(`Mandatory capability tidak tersedia: ${resolved.missing.join('; ')}`), { capability: true });
-    const tools = role === 'data_analyst' ? ['*'] : ['get_task_context', 'request_human_input', 'publish_artifact', 'save_checkpoint', 'report_completion'];
+    const baseTools = ['get_task_context', 'request_human_input', 'publish_artifact', 'save_checkpoint', 'report_completion'];
+    // the reviewer of a data request may re-run read-only queries to check the analyst's numbers
+    const reviewsData = role === 'reviewer' && job.kind === 'review' && !!revision && (await this.prisma.completionReport.count({ where: { revisionId: revision.id, kind: 'data' } })) > 0;
+    const tools = role === 'data_analyst' ? ['*'] : reviewsData ? [...baseTools, 'query_data_source'] : baseTools;
     const token = this.auth.signSessionToken({ runId: run.id, taskId: task.id, projectId: task.projectId, role, agentId: agent.id, tools });
     const internal: MaterializedMcp = {
-      name: 'hermes-workspace',
+      name: 'takt-workspace',
       transport: 'stdio',
       command: process.execPath,
-      args: [path.join(__dirname, '..', 'mcp', 'hw-mcp.js')],
-      env: { HW_API_URL: config.publicApiUrl, HW_SESSION_TOKEN: token, HW_SESSION_ROLE: role },
+      args: [path.join(__dirname, '..', 'mcp', 'takt-mcp.js')],
+      env: { HW_API_URL: config.publicApiUrl, HW_SESSION_TOKEN: token, HW_SESSION_ROLE: role, HW_SESSION_DATA_TOOLS: reviewsData ? 'query' : '' },
       tools: ['*'],
     };
     const mat = await this.manifests.materialize(sessionDir, resolved, internal);
@@ -231,7 +267,12 @@ export class RunnerService {
       title: task.title,
       description: task.description,
       type: task.type,
-      repoSummary: repo ? `${repo.name} (${repo.kind}) · stack: ${repo.stack.join(', ') || '-'} · target: ${repo.targetBranch}` : '',
+      repoSummary: repo
+        ? [
+            `${repoLine(repo)}${otherRepos.length ? ' — working directory' : ''}`,
+            ...otherRepos.map((o) => `${repoLine(o.repo)} — read-only checkout at ${o.path}`),
+          ].join('\n')
+        : '',
       contextDocs: contextDocs.map((d) => ({ name: d.name, content: d.content })),
       answers,
       skillsAddendum: skillsMode === 'prompt_injection' ? mat.skills.map((s) => `### ${s.slug}\n${s.body.slice(0, 6000)}`).join('\n\n') : mat.skills.length ? `Skills tersedia: ${mat.skills.map((s) => s.slug).join(', ')}` : '',
@@ -284,7 +325,11 @@ export class RunnerService {
         break;
       }
       case 'answer':
-        prompt = answerPrompt({ ...common, role, plan });
+        if (task.purpose === CONTEXT_REFRESH) {
+          const docs = await this.prisma.contextDoc.findMany({ where: { projectId: task.projectId }, orderBy: { name: 'asc' }, select: { name: true, version: true, content: true } });
+          prompt = contextRefreshPrompt({ ...common, docs: docs.map((d) => ({ name: d.name, version: d.version, empty: !d.content.trim() })) });
+          schema = CONTEXT_SCHEMA;
+        } else prompt = answerPrompt({ ...common, role, plan });
         break;
       case 'review': {
         const report = revision ? await this.prisma.completionReport.findUnique({ where: { revisionId: revision.id } }) : null;
@@ -304,6 +349,8 @@ export class RunnerService {
           narrative: JSON.stringify(report?.narrative ?? {}, null, 2).slice(0, 20000),
           reportKind: report?.kind ?? 'code',
           designPath,
+          dataEvidence: report?.kind === 'data' && report.runId ? await this.data.evidenceForRun(report.runId) : '',
+          dataSources: report?.kind === 'data' ? (await this.prisma.dataSource.findMany({ where: { projectId: task.projectId, enabled: true }, select: { name: true } })).map((d) => d.name) : [],
         });
         schema = REVIEW_SCHEMA;
         break;
@@ -330,7 +377,7 @@ export class RunnerService {
       skills: mat.skills,
       outputSchema: schema,
       resumeSessionRef: resumeRef,
-      addDirs: designPath ? [designPath] : [],
+      addDirs: [...(designPath ? [designPath] : []), ...otherRepos.map((o) => o.path)],
       timeoutMs: ((repo?.resourceLimits as { timeoutMin?: number })?.timeoutMin ?? 30) * 60_000,
       limits: repo?.resourceLimits as { cpuPercent?: number; memoryMb?: number },
       structuredContext,
@@ -422,7 +469,14 @@ export class RunnerService {
         await this.completeImplementation(task, revision!, run, agent, ctx, ws!, out as unknown as CompletionNarrative);
         break;
       case 'answer':
-        await this.completeAnswer(task, run, agent, ctx, out as unknown as CompletionNarrative, role);
+        if (task.purpose === CONTEXT_REFRESH) {
+          const parsed = await this.contextRefresh.saveFromRun(task, run.id, out);
+          if (!parsed) {
+            await this.finishRun(run.id, 'failed', 'Agent tidak mengembalikan daftar dokumen context (docs).', 'policy');
+            throw Object.assign(new Error('Agent tidak mengembalikan daftar dokumen context (docs).'), { errorClass: 'policy' });
+          }
+          await this.completeAnswer(task, run, agent, ctx, refreshNarrative(parsed) as CompletionNarrative, role);
+        } else await this.completeAnswer(task, run, agent, ctx, out as unknown as CompletionNarrative, role);
         break;
       case 'review':
         await this.completeReview(task, revision!, run, agent, ctx, ws, out as unknown as ReviewOutput, reviewData!);
@@ -694,7 +748,7 @@ export class RunnerService {
       await tx.task.update({ where: { id: t.id }, data: { currentRevisionId: next.id, revisionCount: { increment: 1 } } });
       if (t.column !== 'BACKLOG' && t.column !== 'NEED_RESPONSE') await this.workflow.transition(t.id, 'BACKLOG', { type: 'system' }, { reason: 'review_rejected', substatus: 'revision_required', execState: 'idle' }, tx);
       else await tx.task.update({ where: { id: t.id }, data: { substatus: 'revision_required', execState: 'idle' } });
-      await tx.comment.create({ data: { taskId: t.id, authorKind: 'hermes', body: `Revisi ${next.number} (${kind}): ${feedback}` } });
+      await tx.comment.create({ data: { taskId: t.id, authorKind: 'orchestrator', body: `Revisi ${next.number} (${kind}): ${feedback}` } });
     });
   }
 }

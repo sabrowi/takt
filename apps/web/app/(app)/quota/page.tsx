@@ -4,8 +4,9 @@ import { patch, post } from '@/lib/api';
 import { useApi } from '@/lib/hooks';
 import { isAdmin, useMe } from '@/lib/me';
 import { ago, dt, num, usd } from '@/lib/format';
-import { Badge, Button, ErrorBox, Field, Input, KV, Loading, PageHeader, Panel, ProgressBar, Select, Toggle, tableCls, useAction } from '@/components/ui';
-import { QuotaBadge } from '@/components/status';
+import { Badge, Button, ErrorBox, Field, Input, KV, Loading, PageHeader, Panel, ProgressBar, Select, Stat, StatGrid, Toggle, tableCls, useAction } from '@/components/ui';
+
+import { QuotaBadge, QUOTA_BLOCKED } from '@/components/status';
 
 function PoolCard({ p, admin, onChange }: { p: any; admin: boolean; onChange: () => void }) {
   const [edit, setEdit] = useState(false);
@@ -58,6 +59,9 @@ function PoolCard({ p, admin, onChange }: { p: any; admin: boolean; onChange: ()
             );
           })}
           {p.state.reservedPct > 0 && <p className="text-xs text-muted">Reservasi run aktif: ~{p.state.reservedPct}% (estimasi, bukan jaminan provider).</p>}
+          {p.policy.collector === 'claude_stream' && !p.policy.probeAllowed && (
+            <p className="text-xs text-muted">Angka Claude hanya diperbarui saat ada run Claude Code. Aktifkan probe di Policy untuk pembaruan berkala.</p>
+          )}
         </div>
         <KV
           items={[
@@ -66,7 +70,8 @@ function PoolCard({ p, admin, onChange }: { p: any; admin: boolean; onChange: ()
             ['Agent di pool', p.agents.map((a: any) => a.name).join(', ') || '-'],
             ['Peringatan / stop', `${p.policy.warnPct}% / ${p.policy.stopPct}%`],
             ['Unknown policy', p.policy.unknownPolicy === 'strict' ? 'strict (tidak assign otomatis)' : 'lenient (boleh assign)'],
-            ['Collector', p.policy.collector],
+            ['Collector', collectorLabel(p.policy)],
+            ...(p.policy.collector === 'claude_stream' ? [['Probe quota', p.policy.probeAllowed ? `aktif, paling sering tiap ${p.policy.probeIntervalMin} menit` : 'nonaktif'] as [string, string]] : []),
             ['Paid overage', p.policy.paidOverage ? <Badge key="o" tone="warn">aktif</Badge> : 'nonaktif'],
             ['Hari ini', `${p.usageToday.runs} run · ${num(p.usageToday.inputTokens)} in / ${num(p.usageToday.outputTokens)} out token · ${usd(p.usageToday.costUsd)}`],
           ]}
@@ -95,6 +100,14 @@ function PoolCard({ p, admin, onChange }: { p: any; admin: boolean; onChange: ()
           <Field label="Budget bulanan (USD)">
             <Input type="number" min={0} value={pol.monthlyBudgetUsd ?? ''} onChange={(e) => setPol({ ...pol, monthlyBudgetUsd: e.target.value === '' ? null : Number(e.target.value) })} />
           </Field>
+          {p.policy.collector === 'claude_stream' && (
+            <>
+              <Toggle checked={!!pol.probeAllowed} onChange={(v) => setPol({ ...pol, probeAllowed: v })} label="Probe quota: panggilan Haiku kecil saat data basi (memakai sedikit quota)" />
+              <Field label="Jeda probe (menit, min. 15)">
+                <Input type="number" min={15} value={pol.probeIntervalMin ?? 60} onChange={(e) => setPol({ ...pol, probeIntervalMin: Number(e.target.value) })} />
+              </Field>
+            </>
+          )}
           <Toggle checked={!!pol.paidOverage} onChange={(v) => setPol({ ...pol, paidOverage: v })} label="Izinkan paid overage (butuh konfirmasi)" />
           <div className="flex items-end gap-2 sm:col-span-2">
             <Button variant="primary" busy={act.busy} onClick={save}>
@@ -109,6 +122,20 @@ function PoolCard({ p, admin, onChange }: { p: any; admin: boolean; onChange: ()
       <ErrorBox error={act.error} />
     </Panel>
   );
+}
+
+/** What feeds a pool's numbers, in words. */
+function collectorLabel(policy: { collector?: string; agyGroup?: string | null }) {
+  switch (policy.collector) {
+    case 'claude_stream':
+      return 'Claude Code (stream run + auth status)';
+    case 'codex_app_server':
+      return 'Codex app-server';
+    case 'agy_usage':
+      return `agy usage (${policy.agyGroup === 'claude_gpt' ? 'Claude/GPT' : 'Gemini'})`;
+    default:
+      return 'tidak ada telemetry; status dari error quota saat run';
+  }
 }
 
 export default function QuotaPage() {
@@ -130,9 +157,17 @@ export default function QuotaPage() {
   }, [usage]);
   if (loading && !data) return <Loading what="quota" />;
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       <PageHeader title="Usage & Quota" subtitle="Provider → akun → pool → bucket limit. Satu akun bisa dipakai beberapa runtime, jadi pool habis memblok semua agent di pool itu. Data dari telemetry resmi; tanpa scraping." />
       <ErrorBox error={error} onRetry={reload} />
+      {data && (
+        <StatGrid>
+          <Stat label="Quota pool" value={data.length} sub="Akun × runtime yang berbagi limit" icon="gauge" />
+          <Stat label="Tersedia" value={data.filter((p) => ['available', 'busy', 'near_limit'].includes(p.state.status)).length} sub="Boleh menerima assignment" icon="check" color="var(--ok)" />
+          <Stat label="Assignment diblokir" value={data.filter((p) => QUOTA_BLOCKED.includes(p.state.status)).length} sub="Habis, rate limit, budget, atau perlu login" icon="shield" color="var(--warn)" />
+          <Stat label="Usage tidak diketahui" value={data.filter((p) => ['unknown', 'stale'].includes(p.state.status)).length} sub="Belum ada / basi telemetry resmi" icon="clock" />
+        </StatGrid>
+      )}
       {(data ?? []).map((p) => (
         <PoolCard key={p.id} p={p} admin={isAdmin(me)} onChange={reload} />
       ))}

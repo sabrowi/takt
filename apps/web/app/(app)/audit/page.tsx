@@ -20,7 +20,7 @@ function AuditInner() {
   const proj = (id: string | null) => (projects ?? []).find((p) => p.id === id)?.key ?? '';
   return (
     <div className="space-y-4">
-      <PageHeader title="Audit log" subtitle="Append-only: aksi manusia, keputusan Hermes, sesi agent, akses credential (tanpa nilai), query data, approval, perubahan registry dan quota." />
+      <PageHeader title="Audit log" subtitle="Append-only: aksi manusia, keputusan orchestrator, sesi agent, akses credential (tanpa nilai), query data, approval, perubahan registry dan quota." />
       <div className="flex flex-wrap gap-2">
         <Select value={projectId} onChange={(e) => (setProjectId(e.target.value), setMore([]))} className="w-44" aria-label="Project">
           <option value="">Semua project</option>
@@ -32,7 +32,7 @@ function AuditInner() {
         </Select>
         <Select value={actorType} onChange={(e) => (setActorType(e.target.value), setMore([]))} className="w-36" aria-label="Aktor">
           <option value="">Semua aktor</option>
-          {['user', 'system', 'hermes', 'agent', 'webhook'].map((a) => (
+          {['user', 'system', 'orchestrator', 'agent', 'webhook', 'hermes'].map((a) => (
             <option key={a} value={a}>
               {a}
             </option>

@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuthService } from './auth.service';
 import { CurrentUser, Public } from './decorators';
-import { SESSION_COOKIE } from './auth.guard';
+import { LEGACY_SESSION_COOKIE, SESSION_COOKIE } from './auth.guard';
 import type { AuthUser } from './auth.types';
 import { parse } from '../common/validation';
 import { AuditService } from '../audit/audit.service';
@@ -37,7 +37,7 @@ export class AuthController {
       const { token, user } = await this.auth.login(dto.email, dto.password);
       failures.delete(key);
       // Secure cookie when served over HTTPS (directly or behind a TLS-terminating proxy) or when forced by env.
-      const secure = process.env.HW_COOKIE_SECURE === 'true' || req.secure || req.headers['x-forwarded-proto'] === 'https';
+      const secure = process.env.TAKT_COOKIE_SECURE === 'true' || process.env.HW_COOKIE_SECURE === 'true' || req.secure || req.headers['x-forwarded-proto'] === 'https';
       res.cookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: 'strict', secure, maxAge: 7 * 24 * 3600 * 1000, path: '/' });
       return { user };
     } catch (e) {
@@ -56,6 +56,7 @@ export class AuthController {
   @Post('logout')
   logout(@Res({ passthrough: true }) res: Response) {
     res.clearCookie(SESSION_COOKIE, { path: '/' });
+    res.clearCookie(LEGACY_SESSION_COOKIE, { path: '/' });
     return { ok: true };
   }
 

@@ -3,7 +3,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useApi } from '@/lib/hooks';
 import { QuestionCard } from '@/components/question';
-import { Empty, ErrorBox, Loading, PageHeader, Tabs } from '@/components/ui';
+import { Empty, ErrorBox, Loading, PageHeader, Tabs, cx } from '@/components/ui';
 
 type Filter = 'all' | 'approval' | 'clarification' | 'escalation';
 const match = (f: Filter, kind: string) => f === 'all' || (f === 'approval' && kind.startsWith('approval_')) || (f === 'clarification' && ['clarification', 'scope_change'].includes(kind)) || (f === 'escalation' && kind === 'escalation');
@@ -23,7 +23,7 @@ function Inbox() {
   const items = list.filter((q) => match(filter, q.kind));
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div>
       <PageHeader title="Need Response" subtitle="Pertanyaan agent, approval plan/desain, izin, dan eskalasi. Task kembali ke stage asal setelah semua pertanyaan blocking terjawab." />
       <ErrorBox error={error} onRetry={reload} />
       <Tabs
@@ -39,9 +39,9 @@ function Inbox() {
       {items.length === 0 ? (
         <Empty title={list.length ? 'Tidak ada item di filter ini' : 'Inbox kosong'}>Item baru muncul otomatis saat agent bertanya atau plan/desain siap disetujui.</Empty>
       ) : (
-        <div className="space-y-3">
+        <div className="grid items-start gap-3.5 xl:grid-cols-2">
           {items.map((q) => (
-            <div key={q.id} id={`q-${q.id}`} className={focus === q.id ? 'rounded-md ring-2 ring-accent' : ''}>
+            <div key={q.id} id={`q-${q.id}`} className={cx('min-w-0 rounded-lg', focus === q.id && 'ring-2 ring-accent', (q.kind === 'approval_design' || q.kind === 'approval_plan') && 'xl:col-span-2')}>
               <QuestionCard q={q} task={q.task} onDone={reload} />
             </div>
           ))}

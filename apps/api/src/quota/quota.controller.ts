@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { QuotaService, policyOf } from './quota.service';
+import { DEFAULT_POLICY, QuotaService, policyOf } from './quota.service';
 import { PrismaService } from '../prisma.service';
 import { AccessService } from '../auth/access.service';
 import { AuditService } from '../audit/audit.service';
@@ -30,6 +30,9 @@ export class QuotaController {
     this.access.requireAdmin(u);
     const pool = await this.prisma.quotaPool.findUniqueOrThrow({ where: { id } });
     const policy = { ...policyOf(pool), ...(body.policy ?? {}) };
+    // each probe spends real quota: keep the interval sane whatever the client sends
+    policy.probeIntervalMin = Number.isFinite(Number(policy.probeIntervalMin)) ? Math.max(15, Math.round(Number(policy.probeIntervalMin))) : DEFAULT_POLICY.probeIntervalMin;
+    policy.probeAllowed = policy.probeAllowed === true;
     if (policy.paidOverage && !policyOf(pool).paidOverage) {
       // paid overage is off by default and needs an explicit, audited human decision
       await this.audit.log({ actorType: 'user', actorId: u.id, action: 'quota.paid_overage.approved', targetType: 'quota_pool', targetId: id });

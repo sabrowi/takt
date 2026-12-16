@@ -12,7 +12,11 @@ async function bootstrap() {
   const app = await NestFactory.createApplicationContext(WorkerModule);
   app.enableShutdownHooks();
   await app.get(CredentialsService).primeRedactor();
-  await app.get(AgentsService).discoverAll().catch((e) => new Logger('Worker').warn(`discovery: ${(e as Error).message}`));
+  const agents = app.get(AgentsService);
+  const discover = () => agents.discoverAll().catch((e) => new Logger('Worker').warn(`discovery: ${(e as Error).message}`));
+  await discover();
+  // keep agent health current (CLI versions, logins, Hermes endpoint) instead of only at boot
+  setInterval(discover, Math.max(60_000, Number(process.env.HW_AGENT_HEALTH_MS ?? 10 * 60_000))).unref();
   app.get(QuotaCollectors).start();
   await app.get(SchedulerService).start();
 }

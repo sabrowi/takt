@@ -1,11 +1,11 @@
 import type { NextConfig } from 'next';
 
-const api = process.env.HW_API_INTERNAL ?? 'http://127.0.0.1:4310';
+const api = process.env.TAKT_API_INTERNAL ?? process.env.HW_API_INTERNAL ?? 'http://127.0.0.1:4310';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  transpilePackages: ['@hw/shared'],
+  transpilePackages: ['@takt/shared'],
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${api}/api/:path*` }];
   },

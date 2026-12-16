@@ -67,7 +67,7 @@ function DataInner() {
         title="Data Sources"
         subtitle="Koneksi read-only untuk Data Analyst: hanya SELECT, row limit, timeout, redaksi kolom PII, semua query diaudit. Export data sensitif butuh approval."
         actions={
-          <Select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="w-48" aria-label="Project">
+          <Select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="h-8 w-auto max-w-[260px] text-xs" aria-label="Project">
             {(projects ?? []).map((p) => (
               <option key={p.id} value={p.id}>
                 {p.key} — {p.name}
@@ -113,7 +113,9 @@ function DataInner() {
             <Field label="Credential" hint="Password atau URL koneksi (db_url) sebagai referensi.">
               <Select value={f.credentialRefId} onChange={(e) => setF({ ...f, credentialRefId: e.target.value })}>
                 <option value="">Tanpa credential</option>
-                {(creds ?? []).map((c) => (
+                {(creds ?? [])
+                  .filter((c) => ['db_password', 'db_url', 'generic'].includes(c.kind) && !c.revokedAt && (c.scope === 'global' || c.projectId === projectId))
+                  .map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({c.kind})
                   </option>

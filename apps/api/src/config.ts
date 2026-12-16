@@ -15,30 +15,33 @@ function loadEnvFile() {
 }
 loadEnvFile();
 
-const req = (k: string, fallback?: string) => {
-  const v = process.env[k] ?? fallback;
-  if (v === undefined) throw new Error(`Missing env ${k}`);
+const opt = (name: string) => process.env[`TAKT_${name}`] ?? process.env[`HW_${name}`];
+
+const req = (name: string, fallback?: string) => {
+  const v = opt(name) ?? fallback;
+  if (v === undefined) throw new Error(`Missing env TAKT_${name} / HW_${name}`);
   return v;
 };
 
-const dataDir = req('HW_DATA_DIR', path.resolve(__dirname, '../../../data'));
+const dataDir = req('DATA_DIR', path.resolve(__dirname, '../../../data'));
 
 export const config = {
-  apiPort: Number(req('HW_API_PORT', '4310')),
-  previewPort: Number(req('HW_PREVIEW_PORT', '4320')),
-  webOrigin: req('HW_WEB_ORIGIN', 'http://localhost:4300'),
-  extraOrigins: (process.env.HW_EXTRA_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
-  jwtSecret: req('HW_JWT_SECRET'),
-  masterKey: req('HW_MASTER_KEY'),
+  apiPort: Number(req('API_PORT', '4310')),
+  previewPort: Number(req('PREVIEW_PORT', '4320')),
+  webOrigin: req('WEB_ORIGIN', 'http://localhost:4300'),
+  extraOrigins: (opt('EXTRA_ORIGINS') ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+  jwtSecret: req('JWT_SECRET'),
+  masterKey: req('MASTER_KEY'),
   dataDir,
-  allowedRoots: req('HW_ALLOWED_ROOTS', `${dataDir}/repos`).split(',').map((s) => s.trim()).filter(Boolean),
-  gitlabWebhookSecret: process.env.HW_GITLAB_WEBHOOK_SECRET ?? '',
-  publicApiUrl: process.env.HW_PUBLIC_API_URL ?? `http://127.0.0.1:${req('HW_API_PORT', '4310')}/api`,
-  workerSlots: Number(process.env.HW_WORKER_SLOTS ?? '3'),
-  leaseTtlMs: Number(process.env.HW_LEASE_TTL_MS ?? '45000'),
-  heartbeatMs: Number(process.env.HW_HEARTBEAT_MS ?? '10000'),
-  quotaRefreshMs: Number(process.env.HW_QUOTA_REFRESH_MS ?? '60000'),
-  enableSimulator: (process.env.HW_ENABLE_SIMULATOR ?? 'true') === 'true',
+  allowedRoots: req('ALLOWED_ROOTS', `${dataDir}/repos`).split(',').map((s) => s.trim()).filter(Boolean),
+  gitlabWebhookSecret: opt('GITLAB_WEBHOOK_SECRET') ?? '',
+  githubWebhookSecret: opt('GITHUB_WEBHOOK_SECRET') ?? '',
+  publicApiUrl: opt('PUBLIC_API_URL') ?? `http://127.0.0.1:${req('API_PORT', '4310')}/api`,
+  workerSlots: Number(opt('WORKER_SLOTS') ?? '3'),
+  leaseTtlMs: Number(opt('LEASE_TTL_MS') ?? '45000'),
+  heartbeatMs: Number(opt('HEARTBEAT_MS') ?? '10000'),
+  quotaRefreshMs: Number(opt('QUOTA_REFRESH_MS') ?? '60000'),
+  enableSimulator: (opt('ENABLE_SIMULATOR') ?? 'true') === 'true',
   dirs: {
     artifacts: path.join(dataDir, 'artifacts'),
     worktrees: path.join(dataDir, 'worktrees'),

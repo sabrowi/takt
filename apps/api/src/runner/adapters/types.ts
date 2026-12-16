@@ -1,4 +1,4 @@
-import type { AdapterCapabilities, AgentRole } from '@hw/shared';
+import type { AdapterCapabilities, AgentRole } from '@takt/shared';
 import type { Limits } from '../../common/exec';
 
 /** Normalized activity emitted by adapters. Only facts reported by the runtime — never guessed from prose. */
@@ -123,6 +123,17 @@ export interface AgentAdapter {
   getStatus(): Promise<{ installed: boolean; version: string | null; healthy: boolean; detail?: string }>;
   prepareSkills(sessionDir: string, skills: MaterializedSkill[]): { mode: 'native' | 'prompt_injection' | 'none'; promptAddendum: string };
   prepareMcp(sessionDir: string, servers: MaterializedMcp[]): { supported: boolean; detail: string };
+  /** One tiny real call on a model, run in `scratchDir`; adapters without it are verified by AgentsService. */
+  verifyModel?(modelId: string, scratchDir: string): Promise<{ ok: boolean; note: string }>;
+  /** Models the runtime offers to this login, from its own CLI; `catalog` when the CLI cannot list and the list is built in. */
+  listModels?(scratchDir: string): Promise<ModelListing>;
+}
+
+export interface ModelListing {
+  models: Array<{ modelId: string; label: string }>;
+  source: 'cli' | 'catalog';
+  /** The command (or catalog) the list came from, shown to admins. */
+  from: string;
 }
 
 export const ROLE_TOOLSETS: Record<AgentRole, { write: boolean }> = {
@@ -137,7 +148,7 @@ export const ROLE_TOOLSETS: Record<AgentRole, { write: boolean }> = {
 
 export function classifyError(text: string): AdapterResult['errorClass'] {
   const t = text.toLowerCase();
-  if (/usage limit|quota|insufficient_quota|out of credits|limit reached|exceeded your|weekly limit|5-hour limit|hit your limit/.test(t)) return 'quota';
+  if (/usage limit|quota|insufficient_quota|out of credits|limit reached|exceeded your|weekly limit|5-hour limit|hit your limit|balance exhausted|payment required|\b402\b|insufficient (balance|credits)|resource_exhausted/.test(t)) return 'quota';
   if (/rate.?limit|429|too many requests|overloaded/.test(t)) return 'rate_limit';
   if (/unauthori[sz]ed|401|invalid api key|not logged in|login required|authentication|oauth/.test(t)) return 'auth';
   if (/econnreset|enotfound|etimedout|network|socket hang up|fetch failed/.test(t)) return 'network';

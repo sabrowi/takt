@@ -34,7 +34,7 @@ export default function CredentialsPage() {
           </Field>
           <Field label="Jenis">
             <Select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
-              {['gitlab_token', 'db_password', 'db_url', 'api_key', 'ssh_key', 'generic'].map((k) => (
+              {['gitlab_token', 'github_token', 'db_password', 'db_url', 'api_key', 'ssh_key', 'generic'].map((k) => (
                 <option key={k} value={k}>
                   {k}
                 </option>

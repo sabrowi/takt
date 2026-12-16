@@ -11,7 +11,7 @@ import { ArtifactsService } from './artifacts/artifacts.service';
 import { startPreviewServer } from './artifacts/preview.server';
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(ApiModule, { bufferLogs: false });
+  const app = await NestFactory.create<NestExpressApplication>(ApiModule, { bufferLogs: false, rawBody: true }); // raw body: GitHub webhook HMAC
   app.disable('x-powered-by');
   app.set('trust proxy', 'loopback');
   app.useBodyParser('json', { limit: '5mb' });
@@ -22,7 +22,7 @@ async function bootstrap() {
   await app.get(CredentialsService).primeRedactor();
   startPreviewServer(app.get(ArtifactsService));
   await app.listen(config.apiPort, '0.0.0.0');
-  new Logger('API').log(`Hermes Workspace API on :${config.apiPort} (preview origin :${config.previewPort})`);
+  new Logger('API').log(`Takt API on :${config.apiPort} (preview origin :${config.previewPort})`);
 }
 
 bootstrap().catch((e) => {

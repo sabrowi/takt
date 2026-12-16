@@ -5,6 +5,11 @@ import { PrismaService } from '../prisma.service';
 
 /** Integration tests against the real Postgres used by the app (DATABASE_URL). */
 const prisma = new PrismaService();
+/**
+ * A running worker on the same database leases queued jobs with runAfter <= now. Test jobs are due far in the
+ * future so it never picks one up (it would fail them as an unknown kind while the test still holds them).
+ */
+const NEVER = new Date('2999-01-01T00:00:00Z');
 after(async () => {
   await prisma.job.deleteMany({ where: { idempotencyKey: { startsWith: 'unit-test:' } } });
   await prisma.$disconnect();
@@ -19,7 +24,7 @@ test('fencing tokens are unique and strictly increasing under concurrency', asyn
 });
 
 test('job claim with FOR UPDATE SKIP LOCKED: one claimant wins, the other skips', async () => {
-  const job = await prisma.job.create({ data: { kind: 'gc', status: 'queued', idempotencyKey: `unit-test:${Date.now()}`, payload: {} } });
+  const job = await prisma.job.create({ data: { kind: 'gc', status: 'queued', runAfter: NEVER, idempotencyKey: `unit-test:${Date.now()}`, payload: {} } });
   const a = new PrismaClient();
   const b = new PrismaClient();
   try {
@@ -48,6 +53,6 @@ test('job claim with FOR UPDATE SKIP LOCKED: one claimant wins, the other skips'
 
 test('idempotency key prevents duplicate jobs', async () => {
   const key = `unit-test:dup:${Date.now()}`;
-  await prisma.job.create({ data: { kind: 'gc', status: 'queued', idempotencyKey: key, payload: {} } });
-  await assert.rejects(prisma.job.create({ data: { kind: 'gc', status: 'queued', idempotencyKey: key, payload: {} } }));
+  await prisma.job.create({ data: { kind: 'gc', status: 'queued', runAfter: NEVER, idempotencyKey: key, payload: {} } });
+  await assert.rejects(prisma.job.create({ data: { kind: 'gc', status: 'queued', runAfter: NEVER, idempotencyKey: key, payload: {} } }));
 });

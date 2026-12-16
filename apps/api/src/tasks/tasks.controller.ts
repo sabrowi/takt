@@ -138,6 +138,12 @@ export class TasksController {
     return this.events.since(Number(cursor ?? 0), ids, 500);
   }
 
+  @Get('events/recent')
+  async eventsRecent(@CurrentUser() user: AuthUser, @Query('limit') limit?: string, @Query('types') types?: string) {
+    const ids = await this.access.projectIds(user);
+    return this.events.recent(ids, Number(limit ?? 80) || 80, types ? types.split(',').filter(Boolean).slice(0, 40) : undefined);
+  }
+
   @Get('notifications')
   notifications(@CurrentUser() user: AuthUser) {
     return this.prisma.notification.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' }, take: 100 });

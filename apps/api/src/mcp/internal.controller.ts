@@ -117,10 +117,11 @@ export class InternalSessionController {
   @Post('data/query')
   async query(@Req() req: { user?: unknown }, @Body() body: unknown) {
     const s = this.session(req, 'query_data_source');
-    if (s.role !== 'data_analyst') throw new ForbiddenException('Hanya role data_analyst.');
+    // the analyst, or the reviewer of a data request (its token lists this one tool) re-checking the results
+    if (s.role !== 'data_analyst' && !s.tools.includes('query_data_source')) throw new ForbiddenException('Hanya role data_analyst atau reviewer data request.');
     const dto = parse(z.object({ source: z.string(), sql: z.string() }), body);
     const ds = await this.data.byName(s.projectId, dto.source);
-    const res = await this.data.query(ds, dto.sql, { type: 'agent', id: s.agentId, taskId: s.taskId });
+    const res = await this.data.query(ds, dto.sql, { type: 'agent', id: s.agentId, taskId: s.taskId, runId: s.runId });
     return { ...res, rows: res.rows.slice(0, 100), note: res.rows.length > 100 ? 'Hanya 100 baris pertama ditampilkan; gunakan export_data untuk hasil lengkap.' : undefined };
   }
 

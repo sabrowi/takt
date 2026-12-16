@@ -12,6 +12,9 @@ export interface HwEvent {
   runId?: string | null;
   workerId?: string | null;
   payload: Record<string, any>;
+  /** Filled by /events/recent only: the run's agent and the task key, so ended runs stay attributed. */
+  agentId?: string | null;
+  taskKey?: string | null;
 }
 
 type Listener = (e: HwEvent) => void;

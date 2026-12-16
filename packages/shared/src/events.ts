@@ -38,6 +38,7 @@ export const EVENT_TYPES = [
   'mr.created',
   'mr.updated',
   'mr.creation_failed',
+  'branch.ready',
   'quota.observed',
   'quota.status',
   'quota.exhausted',
@@ -45,6 +46,8 @@ export const EVENT_TYPES = [
   'worker.status',
   'registry.changed',
   'system.notice',
+  'context.proposed',
+  'context.updated',
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 

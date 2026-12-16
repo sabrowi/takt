@@ -9,7 +9,7 @@ import type { AuthUser } from '../auth/auth.types';
 
 const CreateDto = z.object({
   name: z.string().regex(/^[a-z0-9][a-z0-9_.-]{1,63}$/, 'nama: huruf kecil, angka, _ . -'),
-  kind: z.enum(['gitlab_token', 'db_password', 'db_url', 'api_key', 'ssh_key', 'generic']),
+  kind: z.enum(['gitlab_token', 'github_token', 'db_password', 'db_url', 'api_key', 'ssh_key', 'generic']),
   value: z.string().min(1).max(20000),
   scope: z.enum(['global', 'project']).default('global'),
   projectId: z.string().uuid().optional(),
@@ -52,6 +52,15 @@ export class CredentialsService {
     await this.prisma.credentialRef.update({ where: { id }, data: { revokedAt: new Date() } });
     await this.audit.log({ actorType: 'user', actorId: user.id, action: 'credential.revoke', targetType: 'credential', targetId: id });
     return { ok: true };
+  }
+
+  /** Decrypt with the metadata needed to use it (kind decides the git username, scope who may use it). */
+  async revealRef(id: string): Promise<{ value: string; kind: string; scope: string; projectId: string | null }> {
+    const c = await this.prisma.credentialRef.findUnique({ where: { id } });
+    if (!c || c.revokedAt) throw new NotFoundException('Credential tidak tersedia.');
+    const value = decryptSecret(c.ciphertext);
+    registerSecret(value);
+    return { value, kind: c.kind, scope: c.scope, projectId: c.projectId };
   }
 
   /** Decrypt for short-lived materialization inside the worker only. */

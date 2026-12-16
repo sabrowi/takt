@@ -1,18 +1,20 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import * as fs from 'fs';
 import * as path from 'path';
 import { z } from 'zod';
-import { ROLES, DESIGN_MODES } from '@hw/shared';
+import { ROLES, DESIGN_MODES, forgeDefaults, ForgeKind } from '@takt/shared';
 import { PrismaService } from '../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessService } from '../auth/access.service';
 import type { AuthUser } from '../auth/auth.types';
 import { parse } from '../common/validation';
-import { validateWorkerPath, PathPolicyError } from '../common/paths';
+import { deniedReason, validateWorkerPath, PathPolicyError } from '../common/paths';
 import { git, isGitRepo } from '../common/git';
 import { config } from '../config';
 import { DEFAULT_PROJECT_SETTINGS, projectSettings } from '../workflow/workflow.service';
+import { CredentialsService } from '../credentials/credentials.service';
+import { credentialEnvForGit, GIT_TOKEN_KINDS, gitUsernameFor } from '../credentials/git-credentials';
 
 export const CONTEXT_DOCS = ['PROJECT.md', 'ARCHITECTURE.md', 'CODING_STANDARDS.md', 'BUSINESS_LOGIC.md', 'DATABASE_SCHEMA.md', 'API_DOCUMENTATION.md', 'DECISIONS.md', 'KNOWN_ISSUES.md', 'DESIGN_TOKENS.md'];
 
@@ -50,19 +52,24 @@ const RepoDto = z.object({
   branchPattern: z.string().default('agent/{key}-{slug}'),
   mrTemplate: z.string().optional().nullable(),
   resourceLimits: z.object({ cpuPercent: z.number().optional(), memoryMb: z.number().optional(), timeoutMin: z.number().optional() }).default({}),
-  gitlab: z.object({ baseUrl: z.string().optional(), projectPath: z.string().optional() }).default({}),
+  gitlab: z.object({ baseUrl: z.string().url().optional(), projectPath: z.string().max(300).optional() }).default({}),
+  github: z.object({ apiUrl: z.string().url().optional(), owner: z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/).optional(), repo: z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/).optional() }).default({}),
+  /** auto: detect GitLab/GitHub from the remote URL (or the local repo's origin); none: keep branches on the server. */
+  forge: z.enum(['auto', 'gitlab', 'github', 'none']).default('auto'),
   workerBinding: z.string().default('any'),
 });
 
+const clean = <T extends Record<string, unknown>>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '')) as Partial<T>;
+
 @Injectable()
 export class ProjectsService {
-  constructor(private prisma: PrismaService, private audit: AuditService, private access: AccessService) {}
+  constructor(private prisma: PrismaService, private audit: AuditService, private access: AccessService, private credentials: CredentialsService) {}
 
   async list(user: AuthUser) {
     const ids = await this.access.projectIds(user);
     const projects = await this.prisma.project.findMany({
       where: { archivedAt: null, ...(ids === 'all' ? {} : { id: { in: ids } }) },
-      include: { _count: { select: { repositories: true, tasks: true } } },
+      include: { _count: { select: { repositories: true, tasks: true } }, repositories: { select: { id: true, name: true, kind: true, localPath: true, baseBranch: true }, orderBy: { name: 'asc' } } },
       orderBy: { createdAt: 'asc' },
     });
     const counts = await this.prisma.task.groupBy({ by: ['projectId', 'column'], where: { projectId: { in: projects.map((p) => p.id) }, archivedAt: null, canceledAt: null }, _count: true });
@@ -155,19 +162,67 @@ export class ProjectsService {
 
   // ───────── repositories ─────────
 
-  validatePath(p: string, mustExist = true) {
+  validatePath(p: string, mustExist = true, purpose: 'browse' | 'workspace' = 'workspace') {
     try {
-      return validateWorkerPath(p, { mustExist });
+      return validateWorkerPath(p, { mustExist, purpose });
     } catch (e) {
       if (e instanceof PathPolicyError) throw new BadRequestException({ code: e.code, message: e.message });
       throw e;
     }
   }
 
+  /**
+   * The credential a repository may use: it must exist, not be revoked, belong to this project or be global, and
+   * be a token kind git can send. Returns git env for it (or nothing without a credential).
+   */
+  private async repoCredentialEnv(projectId: string, credentialRefId: string | null | undefined): Promise<Record<string, string>> {
+    if (!credentialRefId) return {};
+    let c: Awaited<ReturnType<CredentialsService['revealRef']>>;
+    try {
+      c = await this.credentials.revealRef(credentialRefId);
+    } catch {
+      throw new BadRequestException('Credential tidak ditemukan atau sudah dicabut.');
+    }
+    if (c.scope === 'project' && c.projectId !== projectId) throw new BadRequestException('Credential ini milik project lain.');
+    if (c.kind === 'ssh_key') throw new BadRequestException('Credential ssh_key belum didukung untuk Git; pakai URL https dengan token, atau kunci SSH milik user server.');
+    if (!GIT_TOKEN_KINDS.includes(c.kind)) throw new BadRequestException(`Credential jenis ${c.kind} bukan token Git.`);
+    return credentialEnvForGit(c.value, config.dirs.sessions, gitUsernameFor(c.kind));
+  }
+
+  /** Remote of an existing local repository (origin), used to detect its GitLab/GitHub project. */
+  private async originUrl(localPath: string): Promise<string | null> {
+    const r = await git(localPath, ['remote', 'get-url', 'origin'], { allowFail: true, timeoutMs: 10_000 });
+    // an origin may carry a token (https://user:token@host/...): never store or show that part
+    return r.code === 0 ? r.stdout.trim().replace(/^(https?:\/\/)[^/@]*@/i, '$1') || null : null;
+  }
+
+  /** GitLab/GitHub settings to store: explicit fields win, then what the remote URL says; only one platform is kept. */
+  private resolveForge(dto: { forge: 'auto' | ForgeKind | 'none'; gitlab: { baseUrl?: string; projectPath?: string }; github: { apiUrl?: string; owner?: string; repo?: string } }, remote: string | null) {
+    if (dto.forge === 'none') return { gitlab: {}, github: {} };
+    const gitlab = clean(dto.gitlab);
+    const github = clean(dto.github);
+    const explicit: ForgeKind | null = dto.forge !== 'auto' ? dto.forge : github.owner || github.repo ? 'github' : gitlab.projectPath || gitlab.baseUrl ? 'gitlab' : null;
+    const guess = remote ? forgeDefaults(remote, explicit) : { gitlab: {}, github: {} };
+    const kind: ForgeKind | null = explicit ?? (guess.github.owner ? 'github' : guess.gitlab.projectPath ? 'gitlab' : null);
+    if (kind === 'github') {
+      const gh = { ...guess.github, ...github };
+      if (!gh.owner || !gh.repo) throw new BadRequestException('GitHub: owner dan repo wajib (tidak bisa dibaca dari URL remote).');
+      return { gitlab: {}, github: { apiUrl: gh.apiUrl ?? 'https://api.github.com', owner: gh.owner, repo: gh.repo } };
+    }
+    if (kind === 'gitlab') {
+      const gl = { ...guess.gitlab, ...gitlab };
+      if (!gl.baseUrl || !gl.projectPath) throw new BadRequestException('GitLab: base URL dan project path wajib (tidak bisa dibaca dari URL remote).');
+      return { gitlab: { baseUrl: gl.baseUrl.replace(/\/$/, ''), projectPath: gl.projectPath.replace(/^\/+|\/+$/g, '') }, github: {} };
+    }
+    return { gitlab: {}, github: {} };
+  }
+
   async addRepository(user: AuthUser, projectId: string, body: unknown) {
     await this.access.requireProject(user, projectId, 'owner');
     const dto = parse(RepoDto, body);
+    const credEnv = await this.repoCredentialEnv(projectId, dto.credentialRefId);
     let localPath: string;
+    let remote: string | null = null;
     if (dto.kind === 'remote_git') {
       if (!dto.remoteUrl) throw new BadRequestException('Remote URL wajib untuk remote Git.');
       if (/^(file:\/\/|\/)/.test(dto.remoteUrl)) {
@@ -176,22 +231,30 @@ export class ProjectsService {
       } else if (!/^(https?:\/\/|ssh:\/\/|git@)/.test(dto.remoteUrl)) {
         throw new BadRequestException('Remote URL harus http(s), ssh, git@ atau path lokal di allowed roots.');
       }
-      const probe = await git(config.dataDir, ['ls-remote', '--heads', dto.remoteUrl], { allowFail: true, timeoutMs: 30_000 });
-      if (probe.code !== 0) throw new BadRequestException(`Remote tidak dapat diakses: ${probe.stderr.trim().slice(0, 300)}`);
+      if (/^https?:\/\/[^/]*@/.test(dto.remoteUrl)) throw new BadRequestException('Jangan taruh user/token di URL; simpan token di Credentials lalu pilih di sini.');
+      // with the chosen token, so a private repository is reachable here exactly as it will be when cloned
+      const probe = await git(config.dataDir, ['ls-remote', '--heads', dto.remoteUrl], { env: credEnv, allowFail: true, timeoutMs: 30_000 });
+      if (probe.code !== 0) {
+        const hint = /authentication|could not read username|403|401|terminal prompts disabled/i.test(probe.stderr) ? (dto.credentialRefId ? ' Token ditolak atau tidak punya akses ke repo ini.' : ' Repo private butuh credential token.') : '';
+        throw new BadRequestException(`Remote tidak dapat diakses: ${probe.stderr.trim().slice(0, 300)}${hint}`);
+      }
       localPath = path.join(config.dirs.repos, `${projectId.slice(0, 8)}-${dto.name}`);
+      remote = dto.remoteUrl;
     } else {
       if (!dto.localPath) throw new BadRequestException('Path lokal wajib.');
       localPath = this.validatePath(dto.localPath, true);
       if (!fs.statSync(localPath).isDirectory()) throw new BadRequestException('Path harus berupa direktori.');
       const isGit = await isGitRepo(localPath);
       if (dto.kind === 'local_git' && !isGit) throw new BadRequestException('Direktori bukan repository Git.');
+      if (dto.kind === 'local_git') remote = await this.originUrl(localPath);
     }
+    const forge = dto.kind === 'local_dir' ? { gitlab: {}, github: {} } : this.resolveForge(dto, remote);
     const repo = await this.prisma.repository.create({
       data: {
         projectId,
         name: dto.name,
         kind: dto.kind,
-        remoteUrl: dto.remoteUrl,
+        remoteUrl: dto.remoteUrl ?? (dto.kind === 'local_git' ? remote : null),
         localPath,
         baseBranch: dto.baseBranch,
         targetBranch: dto.targetBranch,
@@ -203,11 +266,12 @@ export class ProjectsService {
         branchPattern: dto.branchPattern,
         mrTemplate: dto.mrTemplate ?? null,
         resourceLimits: dto.resourceLimits,
-        gitlab: dto.gitlab,
+        gitlab: forge.gitlab,
+        github: forge.github,
         workerBinding: dto.workerBinding,
       },
     });
-    await this.audit.log({ actorType: 'user', actorId: user.id, action: 'repository.add', targetType: 'repository', targetId: repo.id, projectId, details: { name: repo.name, kind: repo.kind } });
+    await this.audit.log({ actorType: 'user', actorId: user.id, action: 'repository.add', targetType: 'repository', targetId: repo.id, projectId, details: { name: repo.name, kind: repo.kind, forge: forge.github.owner ? 'github' : forge.gitlab.projectPath ? 'gitlab' : 'none' } });
     return repo;
   }
 
@@ -215,7 +279,16 @@ export class ProjectsService {
     const repo = await this.prisma.repository.findUniqueOrThrow({ where: { id: repoId } });
     await this.access.requireProject(user, repo.projectId, 'owner');
     const dto = parse(RepoDto.partial().omit({ kind: true, localPath: true, remoteUrl: true, name: true }), body);
-    const updated = await this.prisma.repository.update({ where: { id: repoId }, data: dto as Prisma.RepositoryUpdateInput });
+    const { forge: forgeChoice, gitlab, github, ...rest } = dto;
+    const data: Prisma.RepositoryUpdateInput = { ...rest };
+    if (dto.credentialRefId !== undefined) await this.repoCredentialEnv(repo.projectId, dto.credentialRefId);
+    if (forgeChoice !== undefined || gitlab !== undefined || github !== undefined) {
+      if (repo.kind === 'local_dir') throw new BadRequestException('Folder non-git tidak punya MR/PR.');
+      const f = this.resolveForge({ forge: forgeChoice ?? 'auto', gitlab: gitlab ?? {}, github: github ?? {} }, repo.remoteUrl);
+      data.gitlab = f.gitlab;
+      data.github = f.github;
+    }
+    const updated = await this.prisma.repository.update({ where: { id: repoId }, data });
     await this.audit.log({ actorType: 'user', actorId: user.id, action: 'repository.update', targetType: 'repository', targetId: repoId, projectId: repo.projectId, details: dto });
     return updated;
   }
@@ -247,15 +320,25 @@ export class ProjectsService {
     return doc;
   }
 
-  /** Directory picker that runs on the worker filesystem, restricted to allowed roots. */
-  browse(p?: string) {
-    if (!p) return { path: null, roots: config.allowedRoots.filter((r) => fs.existsSync(r)), entries: [] };
-    const real = this.validatePath(p, true);
+  /**
+   * Directory picker that runs on the worker filesystem, restricted to allowed roots. Only for people who can add
+   * repositories (admin, or owner of a project). Hidden folders, secret stores and the app itself are not listed.
+   */
+  async browse(user: AuthUser, p?: string) {
+    if (!this.access.isAdmin(user) && !(await this.prisma.membership.count({ where: { userId: user.id, role: 'owner' } }))) {
+      throw new ForbiddenException('Menjelajah folder server hanya untuk admin atau owner project.');
+    }
+    const roots = config.allowedRoots.map((r) => path.resolve(r)).filter((r) => fs.existsSync(r));
+    if (!p) return { path: null, roots, entries: [] };
+    const real = this.validatePath(p, true, 'browse');
+    const realRoots = roots.map((r) => fs.realpathSync(r));
     const entries = fs
       .readdirSync(real, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
-      .slice(0, 300)
+      .filter((e) => e.isDirectory() && !e.name.startsWith('.') && !deniedReason(path.join(real, e.name), realRoots, 'browse'))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, 500)
       .map((e) => ({ name: e.name, path: path.join(real, e.name), isGit: fs.existsSync(path.join(real, e.name, '.git')) }));
-    return { path: real, roots: config.allowedRoots, entries, isGit: fs.existsSync(path.join(real, '.git')) };
+    const why = deniedReason(real, realRoots, 'workspace');
+    return { path: real, roots, entries, isGit: fs.existsSync(path.join(real, '.git')), selectable: !why, reason: why };
   }
 }

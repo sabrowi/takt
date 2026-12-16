@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { QuotaService } from '../quota/quota.service';
-import { QUOTA_STATUS_LABELS } from '@hw/shared';
+import { QUOTA_STATUS_LABELS } from '@takt/shared';
 
 type Scope = string[] | 'all';
 
@@ -54,7 +54,7 @@ export class MissionService {
   async snapshot(ids: Scope) {
     const where = scopeWhere(ids);
     const byTask = await this.taskIdFilter(ids);
-    const [columns, needResponse, failed, waitingQuota, agents, workers, runs, pools] = await Promise.all([
+    const [columns, needResponse, failed, waitingQuota, agents, workers, runs, pools, orchConfig] = await Promise.all([
       this.prisma.task.groupBy({ by: ['column'], where: { ...where, canceledAt: null }, _count: true }),
       this.prisma.question.count({ where: { status: 'open', ...byTask } }),
       this.prisma.task.count({ where: { ...where, execState: 'failed', canceledAt: null } }),
@@ -63,10 +63,23 @@ export class MissionService {
       this.prisma.worker.findMany({ where: { OR: [{ status: 'online' }, { lastHeartbeatAt: { gt: new Date(Date.now() - 3600_000) } }] }, orderBy: { lastHeartbeatAt: 'desc' }, take: 20 }),
       this.activeRuns(ids),
       this.quota.overview(),
+      this.prisma.roleConfig.findUnique({ where: { scopeKey_role: { scopeKey: 'global', role: 'orchestrator' } } }),
     ]);
     const poolStatus = new Map(pools.map((p) => [p.id, p]));
+    const agentById = new Map(agents.map((a) => [a.id, a]));
+    const orchChain = (((orchConfig?.fallback as Array<{ agentId: string; modelId?: string | null }>) ?? [])).map((f) => {
+      const a = agentById.get(f.agentId);
+      return { agentId: f.agentId, agentName: a?.name ?? f.agentId, runtime: a?.runtime ?? null, modelId: f.modelId ?? null, enabled: a?.enabled ?? false, health: a?.health ?? 'unknown' };
+    });
+    const activeOrch = orchChain.find((c) => c.enabled && c.health !== 'offline' && c.health !== 'not_installed');
+    const orchestrator = {
+      mode: !activeOrch ? 'heuristic' : activeOrch.runtime === 'hermes' ? 'hermes' : 'agent',
+      active: activeOrch ?? null,
+      chain: orchChain,
+    };
     return {
       at: new Date().toISOString(),
+      orchestrator,
       columns: Object.fromEntries(columns.map((c) => [c.column, c._count])),
       needResponse,
       failed,
@@ -107,7 +120,7 @@ export class MissionService {
     dayStart.setHours(0, 0, 0, 0);
     const [snap, projects, completed, recentDone, cost7d, costToday, runs7d, inbox] = await Promise.all([
       this.snapshot(ids),
-      this.prisma.project.findMany({ where: ids === 'all' ? { archivedAt: null } : { id: { in: ids }, archivedAt: null }, select: { id: true, key: true, name: true } }),
+      this.prisma.project.findMany({ where: ids === 'all' ? { archivedAt: null } : { id: { in: ids }, archivedAt: null }, select: { id: true, key: true, name: true, _count: { select: { repositories: true } } } }),
       this.prisma.task.count({ where: { ...where, completedAt: { gte: since } } }),
       this.prisma.task.findMany({ where: { ...where, completedAt: { not: null } }, orderBy: { completedAt: 'desc' }, take: 8, select: { id: true, number: true, title: true, type: true, completedAt: true, projectId: true } }),
       this.prisma.taskRun.aggregate({ where: { createdAt: { gte: since }, ...byTask }, _sum: { costUsd: true } }),
@@ -119,7 +132,7 @@ export class MissionService {
     const perProject = await this.prisma.task.groupBy({ by: ['projectId', 'column'], where: { ...where, canceledAt: null }, _count: true });
     return {
       ...snap,
-      projects: projects.map((p) => ({ ...p, columns: Object.fromEntries(perProject.filter((x) => x.projectId === p.id).map((x) => [x.column, x._count])) })),
+      projects: projects.map(({ _count, ...p }) => ({ ...p, repos: _count.repositories, columns: Object.fromEntries(perProject.filter((x) => x.projectId === p.id).map((x) => [x.column, x._count])) })),
       completed7d: completed,
       recentDone: recentDone.map((t) => ({ ...t, key: `TASK-${t.number}` })),
       costUsd7d: cost7d._sum?.costUsd ?? 0,
@@ -129,15 +142,15 @@ export class MissionService {
     };
   }
 
-  /** Graph for the Network View: Hermes → agents → active tasks → repositories; MCP servers attached to sessions. */
+  /** Graph for the Network View: Takt orchestrator → agents → active tasks → repositories; MCP servers attached to sessions. */
   async network(ids: Scope) {
     const snap = await this.snapshot(ids);
     const nodes: Array<{ id: string; type: string; label: string; status?: string; data?: Record<string, unknown> }> = [];
     const edges: Array<{ id: string; source: string; target: string; label?: string; animated?: boolean; kind: string }> = [];
-    nodes.push({ id: 'hermes', type: 'orchestrator', label: 'Hermes (orchestrator)', status: 'online' });
+    nodes.push({ id: 'orchestrator', type: 'orchestrator', label: 'Takt (orchestrator)', status: 'online', data: { triageMode: snap.orchestrator.mode, triageAgent: snap.orchestrator.active?.agentName ?? null } });
     for (const a of snap.agents.filter((x) => x.enabled && x.runtime !== 'hermes')) {
       nodes.push({ id: `agent:${a.id}`, type: 'agent', label: a.name, status: a.activeRuns ? 'busy' : a.health === 'ok' ? 'idle' : a.health, data: { runtime: a.runtime, quota: a.quotaStatus } });
-      edges.push({ id: `e-h-${a.id}`, source: 'hermes', target: `agent:${a.id}`, kind: 'manages' });
+      edges.push({ id: `e-o-${a.id}`, source: 'orchestrator', target: `agent:${a.id}`, kind: 'manages' });
     }
     for (const w of snap.workers) nodes.push({ id: `worker:${w.id}`, type: 'worker', label: w.name, status: w.stale ? 'offline' : w.status, data: { slots: w.slots, activeRuns: w.activeRuns } });
     const taskIds = snap.activeRuns.map((r) => r.taskId);
@@ -151,9 +164,10 @@ export class MissionService {
         edges.push({ id: `e-r-${r.runId}-${tr.repository.id}`, source: `task:${r.taskId}`, target: `repo:${tr.repository.id}`, kind: 'touches' });
       }
       const manifest = await this.prisma.sessionManifest.findUnique({ where: { runId: r.runId } });
-      for (const m of ((manifest?.mcp ?? []) as Array<{ serverId?: string; name: string }>)) {
-        const id = `mcp:${m.serverId ?? m.name}`;
-        if (!nodes.some((n) => n.id === id)) nodes.push({ id, type: 'mcp', label: m.name });
+      for (const m of ((manifest?.mcp ?? []) as Array<{ serverId?: string; slug?: string; name?: string }>)) {
+        const label = m.slug ?? m.name ?? m.serverId ?? 'mcp';
+        const id = `mcp:${m.serverId ?? label}`;
+        if (!nodes.some((n) => n.id === id)) nodes.push({ id, type: 'mcp', label });
         edges.push({ id: `e-m-${r.runId}-${id}`, source: `task:${r.taskId}`, target: id, kind: 'uses' });
       }
     }

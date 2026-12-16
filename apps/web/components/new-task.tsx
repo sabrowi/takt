@@ -1,12 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { PRIORITIES, TASK_TYPES, pathNotation } from '@hw/shared';
+import { PRIORITIES, TASK_TYPES, pathNotation } from '@takt/shared';
 import { api, post } from '@/lib/api';
 import { Button, ErrorBox, Field, Input, Modal, Select, Textarea, Toggle, useAction } from './ui';
 import { typeLabel } from './status';
 
-export function NewTaskDialog({ open, onClose, projectId: fixedProject }: { open: boolean; onClose: () => void; projectId?: string }) {
+export function NewTaskDialog({ open, onClose, projectId: fixedProject, presetProjectId }: { open: boolean; onClose: () => void; projectId?: string; presetProjectId?: string }) {
   const router = useRouter();
   const [projects, setProjects] = useState<any[]>([]);
   const [projectId, setProjectId] = useState(fixedProject ?? '');
@@ -20,6 +20,7 @@ export function NewTaskDialog({ open, onClose, projectId: fixedProject }: { open
 
   useEffect(() => {
     if (!open) return;
+    if (presetProjectId) setProjectId(presetProjectId);
     api('/projects').then((p) => {
       setProjects(p);
       if (!fixedProject && !projectId && p[0]) setProjectId(p[0].id);
@@ -88,9 +89,9 @@ export function NewTaskDialog({ open, onClose, projectId: fixedProject }: { open
         <Field label="Deskripsi" className="md:col-span-2" hint="Tulis konteks dan acceptance criteria. Baris yang diawali “AC:” dibaca sebagai kriteria.">
           <Textarea rows={6} value={form.description} onChange={(e) => set('description', e.target.value)} placeholder={'Konteks, perilaku yang diharapkan, batasan.\nAC: kriteria yang bisa diuji'} />
         </Field>
-        <Field label="Tipe" hint={form.type ? `Alur: ${pathNotation(form.type as any)}` : 'Kosongkan agar Hermes melakukan triage.'}>
+        <Field label="Tipe" hint={form.type ? `Alur: ${pathNotation(form.type as any)}` : 'Kosongkan agar Takt melakukan triage otomatis.'}>
           <Select value={form.type} onChange={(e) => set('type', e.target.value)}>
-            <option value="">Otomatis (Hermes)</option>
+            <option value="">Otomatis (triage)</option>
             {TASK_TYPES.map((t) => (
               <option key={t} value={t}>
                 {typeLabel(t)}
@@ -100,7 +101,7 @@ export function NewTaskDialog({ open, onClose, projectId: fixedProject }: { open
         </Field>
         <Field label="Prioritas">
           <Select value={form.priority} onChange={(e) => set('priority', e.target.value)}>
-            <option value="">Otomatis (Hermes)</option>
+            <option value="">Otomatis (triage)</option>
             {PRIORITIES.map((p) => (
               <option key={p} value={p}>
                 {p}

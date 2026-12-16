@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { Column, humanDropTargets, TASK_TYPES, TaskType, PRIORITIES, Priority } from '@hw/shared';
+import { Column, humanDropTargets, TASK_TYPES, TaskType, PRIORITIES, Priority } from '@takt/shared';
 import { z } from 'zod';
 import { PrismaService } from '../prisma.service';
 import { EventsService } from '../events/events.service';
@@ -55,7 +55,8 @@ export class TasksService {
     private access: AccessService,
   ) {}
 
-  async create(user: AuthUser, body: unknown) {
+  /** `purpose` is set by the platform only (e.g. a context refresh), never taken from the request body. */
+  async create(user: AuthUser, body: unknown, opts: { purpose?: string } = {}) {
     const dto = parse(CreateTaskDto, body);
     await this.access.requireProject(user, dto.projectId, 'member');
     const repos = await this.prisma.repository.findMany({ where: { id: { in: dto.repositoryIds }, projectId: dto.projectId, archivedAt: null } });
@@ -79,6 +80,7 @@ export class TasksService {
           requiredSkillIds: dto.requiredSkillIds,
           requiredMcpIds: dto.requiredMcpIds,
           parentId: dto.parentId,
+          purpose: opts.purpose ?? null,
           createdById: user.id,
           triage: Prisma.JsonNull,
           repositories: { create: dto.repositoryIds.map((repositoryId) => ({ repositoryId })) },
