@@ -8,10 +8,12 @@ export function useTaskDrawer() {
   useEffect(() => setTaskId(new URLSearchParams(window.location.search).get('task')), []);
   const write = (id: string | null) => {
     const u = new URL(window.location.href);
-    if (id) u.searchParams.set('task', id);
-    else {
+    if (id) {
+      if (u.searchParams.get('task') !== id) u.searchParams.delete('taskTab');
+      u.searchParams.set('task', id);
+    } else {
       u.searchParams.delete('task');
-      u.searchParams.delete('tab');
+      u.searchParams.delete('taskTab');
     }
     window.history.replaceState(null, '', u.toString());
   };

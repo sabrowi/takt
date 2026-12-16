@@ -14,13 +14,15 @@ import { NewTaskDialog } from '@/components/new-task';
 import { TextDiff } from '@/components/diff';
 import { RoleRouting } from '@/components/role-routing';
 
-type Tab = 'board' | 'repos' | 'context' | 'settings';
+const PROJECT_TABS = ['board', 'repos', 'context', 'settings'] as const;
+type Tab = (typeof PROJECT_TABS)[number];
 
 function ProjectInner() {
   const { id } = useParams<{ id: string }>();
   const sp = useSearchParams();
   const router = useRouter();
-  const tab = (sp.get('tab') as Tab) ?? 'board';
+  const rawTab = sp.get('tab');
+  const tab: Tab = rawTab && (PROJECT_TABS as readonly string[]).includes(rawTab) ? (rawTab as Tab) : 'board';
   const { data: p, error, loading, reload } = useApi<any>(`/projects/${id}`);
   const [newOpen, setNewOpen] = useState(false);
   if (loading && !p) return <Loading what="project" />;

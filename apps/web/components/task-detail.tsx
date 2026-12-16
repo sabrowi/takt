@@ -15,22 +15,25 @@ import { PrototypePreview } from '@/components/preview';
 import { QuestionCard } from '@/components/question';
 import { DiffView, TextArtifact } from '@/components/diff';
 
-type Tab = 'overview' | 'plan' | 'design' | 'changes' | 'testing' | 'review' | 'activity' | 'artifacts';
+const VALID_TABS = ['overview', 'plan', 'design', 'changes', 'testing', 'review', 'activity', 'artifacts'] as const;
+type Tab = (typeof VALID_TABS)[number];
+const isTab = (v: string | null): v is Tab => !!v && (VALID_TABS as readonly string[]).includes(v);
 
 /** Task detail, shown full-page at /tasks/:id and inside the board drawer (`onClose` set). */
 export function TaskDetail({ id, onClose }: { id: string; onClose?: () => void }) {
   const compact = !!onClose;
+  const tabParam = compact ? 'taskTab' : 'tab';
   const { data, error, loading, reload } = useApi<any>(`/tasks/${id}`, { live: (e) => e.taskId === id && !['agent.activity.unknown', 'agent.message', 'agent.file.reading'].includes(e.type), debounceMs: 800 });
   const [tab, setTabState] = useState<Tab>('overview');
-  // deep links: /tasks/:id?tab=design opens that tab; switching tabs keeps the URL shareable
+  // deep links: /tasks/:id?tab=design (full page) or ?task=<id>&taskTab=design (board drawer, never collides with page ?tab=)
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get('tab') as Tab | null;
-    if (t) setTabState(t);
-  }, []);
+    const t = new URLSearchParams(window.location.search).get(tabParam);
+    setTabState(isTab(t) ? t : 'overview');
+  }, [id, tabParam]);
   const setTab = (t: Tab) => {
     setTabState(t);
     const u = new URL(window.location.href);
-    u.searchParams.set('tab', t);
+    u.searchParams.set(tabParam, t);
     window.history.replaceState(null, '', u.toString());
   };
 

@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, PointerSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import { COLUMNS, COLUMN_LABELS } from '@takt/shared';
 import { post } from '@/lib/api';
@@ -31,7 +31,7 @@ function Card({ t, dragging, onOpen }: { t: any; dragging?: boolean; onOpen?: (i
   const high = t.priority === 'high' || t.priority === 'urgent';
   const repos = (t.repositories ?? []).map((r: any) => r.name).join(', ');
   return (
-    <article className={cx('min-w-0 rounded-md border border-line-strong bg-panel p-2.5 transition-[border-color,transform] duration-150 hover:-translate-y-px hover:border-accent/60', dragging && 'shadow-2xl ring-1 ring-accent', (t.canceledAt || t.execState === 'canceled') && 'opacity-60')}>
+    <article className={cx('min-w-0 rounded-md border border-line-strong bg-panel p-2.5 transition-[border-color,transform] duration-150 hover:-translate-y-px hover:border-accent/60', onOpen && 'cursor-pointer', dragging && 'cursor-grabbing shadow-2xl ring-1 ring-accent', (t.canceledAt || t.execState === 'canceled') && 'opacity-60')}>
       <div className="flex items-center justify-between gap-1 text-[10px] text-muted">
         <span>
           {t.key}
@@ -48,12 +48,11 @@ function Card({ t, dragging, onOpen }: { t: any; dragging?: boolean; onOpen?: (i
       <h3 className="mt-[7px] mb-[9px] text-xs leading-[1.45] font-semibold tracking-[-0.1px]">
         <Link
           href={`/tasks/${t.id}`}
-          onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
-            // plain click opens the drawer; ctrl/⌘/middle click still opens the full page in a new tab
-            if (onOpen && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+            // plain click lets the card click handler open the drawer (guarded against drag);
+            // ctrl/⌘/middle click still opens the full page in a new tab
+            if (onOpen && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
               e.preventDefault();
-              onOpen(t.id);
             }
           }}
           className="hover:text-accent-strong focus-visible:outline-offset-1"
@@ -93,7 +92,7 @@ function Card({ t, dragging, onOpen }: { t: any; dragging?: boolean; onOpen?: (i
           </span>
         )}
         {t.mergeRequest ? (
-          <a href={t.mergeRequest.url} target="_blank" rel="noreferrer" onPointerDown={(e) => e.stopPropagation()} className="inline-flex shrink-0 items-center gap-1 hover:text-text" title="Buka merge request">
+          <a href={t.mergeRequest.url} target="_blank" rel="noreferrer" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} className="inline-flex shrink-0 items-center gap-1 hover:text-text" title="Buka merge request">
             <Icon name="git" className="size-3" />
             MR
           </a>
@@ -107,14 +106,31 @@ function Card({ t, dragging, onOpen }: { t: any; dragging?: boolean; onOpen?: (i
   );
 }
 
-function Draggable({ t, onOpen }: { t: any; onOpen?: (id: string) => void }) {
+function Draggable({ t, onOpen, lastDragAt }: { t: any; onOpen?: (id: string) => void; lastDragAt: React.MutableRefObject<number> }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: t.id, data: t, disabled: !!t.canceledAt });
+  const downPos = useRef<{ x: number; y: number } | null>(null);
   return (
     <div
       ref={setNodeRef}
       {...listeners}
       {...attributes}
-      aria-label={`${t.key} ${t.title}. Spasi untuk mengangkat, panah untuk memindah kolom, Enter untuk membuka.`}
+      aria-label={`${t.key} ${t.title}. Klik atau Enter untuk membuka, seret atau Spasi + panah untuk memindah kolom.`}
+      onPointerDown={(e) => {
+        downPos.current = { x: e.clientX, y: e.clientY };
+        listeners?.onPointerDown?.(e);
+      }}
+      onClick={(e) => {
+        const down = downPos.current;
+        downPos.current = null;
+        if (!onOpen || isDragging || Date.now() - lastDragAt.current < 250) return;
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        if (e.detail !== 0 && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 6) return;
+        if (window.getSelection()?.toString()) return;
+        const interactive = (e.target as HTMLElement | null)?.closest('a, button, input, select, textarea');
+        // ignore external links/buttons inside the card, but still open drawer when clicking the task title Link
+        if (interactive && !(interactive.tagName === 'A' && interactive.getAttribute('href') === `/tasks/${t.id}`)) return;
+        onOpen(t.id);
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && onOpen && e.target === e.currentTarget) {
           e.preventDefault();
@@ -123,7 +139,7 @@ function Draggable({ t, onOpen }: { t: any; onOpen?: (id: string) => void }) {
         }
         listeners?.onKeyDown?.(e);
       }}
-      className={cx('cursor-grab touch-none rounded-md', isDragging && 'opacity-30')}
+      className={cx('touch-none rounded-md', onOpen ? 'cursor-pointer' : 'cursor-grab', isDragging && 'cursor-grabbing opacity-30')}
       aria-roledescription="kartu task yang bisa dipindah"
     >
       <Card t={t} onOpen={onOpen} />
@@ -131,7 +147,7 @@ function Draggable({ t, onOpen }: { t: any; onOpen?: (id: string) => void }) {
   );
 }
 
-function Lane({ id, tasks, highlight, onOpen, onNew }: { id: string; tasks: any[]; highlight: boolean; onOpen?: (id: string) => void; onNew?: () => void }) {
+function Lane({ id, tasks, highlight, onOpen, onNew, lastDragAt }: { id: string; tasks: any[]; highlight: boolean; onOpen?: (id: string) => void; onNew?: () => void; lastDragAt: React.MutableRefObject<number> }) {
   const { setNodeRef, isOver } = useDroppable({ id });
   return (
     <section ref={setNodeRef} aria-label={`Kolom ${(COLUMN_LABELS as Record<string, string>)[id]}`} className={cx('relative flex min-h-[420px] min-w-0 flex-col rounded-lg border bg-lane p-2', isOver ? 'border-accent' : highlight ? 'border-dashed border-line-strong' : 'border-line')}>
@@ -147,7 +163,7 @@ function Lane({ id, tasks, highlight, onOpen, onNew }: { id: string; tasks: any[
       </div>
       <div className="flex-1 space-y-2 overflow-y-auto scroll-thin" style={{ maxHeight: 'calc(100vh - 330px)' }}>
         {tasks.map((t) => (
-          <Draggable key={t.id} t={t} onOpen={onOpen} />
+          <Draggable key={t.id} t={t} onOpen={onOpen} lastDragAt={lastDragAt} />
         ))}
         {tasks.length === 0 && <div className="px-0.5 py-[18px] text-center text-[11px] text-muted">Tidak ada task</div>}
       </div>
@@ -169,6 +185,7 @@ export function Kanban({ tasks, onMoved, onOpen, projectId }: { tasks: any[]; on
   // Space picks a card up (Enter is reserved for opening it); arrows move between lanes
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor, { keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space'] } }));
   const [active, setActive] = useState<any | null>(null);
+  const lastDragAt = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [optimistic, setOptimistic] = useState<Record<string, string>>({});
   const grouped = useMemo(() => {
@@ -178,10 +195,12 @@ export function Kanban({ tasks, onMoved, onOpen, projectId }: { tasks: any[]; on
   }, [tasks, optimistic]);
 
   const onStart = (e: DragStartEvent) => {
+    lastDragAt.current = Date.now();
     setError(null);
     setActive(e.active.data.current);
   };
   const onEnd = async (e: DragEndEvent) => {
+    lastDragAt.current = Date.now();
     const t = active;
     setActive(null);
     const to = e.over?.id as string | undefined;
@@ -208,10 +227,10 @@ export function Kanban({ tasks, onMoved, onOpen, projectId }: { tasks: any[]; on
   return (
     <div>
       <ErrorBox error={error} />
-      <DndContext sensors={sensors} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={() => setActive(null)}>
+      <DndContext sensors={sensors} onDragStart={onStart} onDragEnd={onEnd} onDragCancel={() => ((lastDragAt.current = Date.now()), setActive(null))}>
         <div className="mt-2 grid grid-cols-[repeat(6,minmax(166px,1fr))] gap-2.5 overflow-x-auto pb-2 scroll-thin">
           {COLUMNS.map((c) => (
-            <Lane key={c} id={c} tasks={grouped[c]} highlight={!!active && c !== active.column && c !== 'NEED_RESPONSE'} onOpen={onOpen} onNew={c === 'BACKLOG' ? () => newTask({ projectId }) : undefined} />
+            <Lane key={c} id={c} tasks={grouped[c]} highlight={!!active && c !== active.column && c !== 'NEED_RESPONSE'} onOpen={onOpen} onNew={c === 'BACKLOG' ? () => newTask({ projectId }) : undefined} lastDragAt={lastDragAt} />
           ))}
         </div>
         <DragOverlay>{active ? <Card t={active} dragging /> : null}</DragOverlay>
